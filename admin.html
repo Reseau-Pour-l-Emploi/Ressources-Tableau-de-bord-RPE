@@ -1925,12 +1925,25 @@ function rpeScanAssistant(){
     });
     var nodes = Object.keys(titles).sort(function(a, b){ return a.length - b.length; });
     var mainRoot = roots.filter(function(r){ return /tableau_de_bord/i.test(r); })[0] || roots[0];
+    function anc(id){ return nodes.filter(function(m){ return m !== id && id.indexOf(m + '_') === 0; }); }
+    /* Page masquee : son onglet (ou celui d'un niveau au-dessus) est masque dans DigDash et elle n'est pas dans le menu */
+    function hiddenNode(k){
+      if (menuIds.indexOf(k) > -1) return false;
+      var h = D.getElementById(k + '_header');
+      return !!(h && /(^|\s)dd-tab-header-hidden(\s|$)/.test(h.className));
+    }
+    var firstOfRoot = {};
     var pagesEl = Array.prototype.filter.call(D.querySelectorAll('.dashboard_page[role="main"][uid]'), function(el){
       if (seen[el.id]) return false;
       seen[el.id] = 1;
-      return roots.some(function(r){ return el.id.indexOf(r + '_') === 0; });
+      var root = roots.filter(function(r){ return el.id.indexOf(r + '_') === 0; })[0];
+      if (!root) return false;
+      var first = !firstOfRoot[root];
+      firstOfRoot[root] = true;
+      /* La page d'accueil d'un tableau de bord (premiere page) reste incluse meme si son onglet est masque */
+      if (first && anc(el.id).length === 1) return true;
+      return !anc(el.id).concat([el.id]).some(hiddenNode);
     });
-    function anc(id){ return nodes.filter(function(m){ return m !== id && id.indexOf(m + '_') === 0; }); }
     function vueTitle(id){
       var a = anc(id), parent = a[a.length - 1] || '';
       return titles[id] || id.slice(parent ? parent.length + 1 : 0).replace(/___/g, ' / ').replace(/_/g, ' ').trim();
