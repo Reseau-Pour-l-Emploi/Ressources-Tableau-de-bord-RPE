@@ -1713,7 +1713,10 @@ function glossInitSuivi(statusEl){
   });
 }
 
-var descSuiviFilter = 'nouvelle';
+var descSuiviFilter = 'nouvelle', descSuiviScope = 'tous';
+// Indicateurs suivis : ceux crees ou completes par un scan du TdB (les fiches historiques en sont exclues)
+function glossSuiviIndic(e){ return e.source === 'indicateur' && !!(e.nouvelle_import || e.date_import || e.definition_source === 'tdb'); }
+function glossSuiviScope(e){ return e.source === 'option' ? 'option' : (e.source === 'champ_tableau' ? 'champ' : 'indic'); }
 function renderDescSuivi(){
   var card = document.getElementById('descSuiviCard');
   if (!card) return;
@@ -1723,7 +1726,11 @@ function renderDescSuivi(){
   }
   var inclNiveaux = !!(document.getElementById('descInclNiveaux') || {}).checked;
   var all = Object.keys(publishedById).map(function(id){ return publishedById[id]; })
-    .filter(function(e){ return !e.supprime && (e.source === 'champ_tableau' || e.source === 'option') && (inclNiveaux || !glossIsNiveau(e)); });
+    .filter(function(e){ return !e.supprime && (e.source === 'champ_tableau' || e.source === 'option' || glossSuiviIndic(e)) && (inclNiveaux || !glossIsNiveau(e)); });
+  var scopeCounts = {tous: all.length, champ: 0, option: 0, indic: 0};
+  all.forEach(function(e){ scopeCounts[glossSuiviScope(e)]++; });
+  if (descSuiviScope !== 'tous') all = all.filter(function(e){ return glossSuiviScope(e) === descSuiviScope; });
+  var scopeLabels = {tous: 'Tout', champ: '🗂️ Champs des tableaux perso.', option: '☑️ Options d\'affichage', indic: '📊 Indicateurs des pages'};
   var nonInit = all.filter(function(e){ return e.description_saisie === undefined; }).length;
   var counts = {nouvelle: 0, a_decrire: 0, saisie: 0};
   all.forEach(function(e){ counts[glossDescStatut(e)]++; });
@@ -1733,8 +1740,14 @@ function renderDescSuivi(){
   var pct = all.length ? Math.round(counts.saisie * 100 / all.length) : 0;
   card.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
-      '<b>📋 Suivi des descriptions - champs des tableaux personnalisés et options d\'affichage</b>' +
+      '<b>📋 Suivi des descriptions</b>' +
       '<label style="font-size:12.5px"><input type="checkbox" id="descInclNiveaux"' + (inclNiveaux ? ' checked' : '') + '> Inclure les niveaux de hiérarchie</label>' +
+    '</div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:12.5px">' +
+      ['tous', 'champ', 'option', 'indic'].map(function(k){
+        return '<label style="cursor:pointer;padding:3px 10px;border-radius:99px;border:1px solid var(--ft-border);' + (k === descSuiviScope ? 'background:#E2E8FB;color:#1F2A7A;font-weight:600' : '') + '">' +
+          '<input type="radio" name="descScope" value="' + k + '"' + (k === descSuiviScope ? ' checked' : '') + ' style="display:none">' + scopeLabels[k] + ' (' + scopeCounts[k] + ')</label>';
+      }).join('') +
     '</div>' +
     '<div style="height:8px;background:var(--ft-gray-100,#EEF0F5);border-radius:99px;overflow:hidden;margin-bottom:4px"><div style="height:100%;width:' + pct + '%;background:#1E7B4F"></div></div>' +
     '<div class="form-hint" style="margin-bottom:10px">' + counts.saisie + ' / ' + all.length + ' décrites (' + pct + ' %)</div>' +
@@ -1745,7 +1758,7 @@ function renderDescSuivi(){
     '</div>' +
     '<div class="form-hint" style="font-style:normal;margin-bottom:8px;line-height:1.5">' +
       '<b>🆕 Nouvelles</b> : créées par un import, jamais décrites. <b>✍️ En attente</b> : sans description, ou avec une description automatique (générée ou reprise d\'un indicateur, signalée 🤖) non encore validée. ' +
-      '<b>✅ Saisies</b> : description rédigée ou validée par vous. Cliquez sur une fiche pour la compléter ; enregistrer une définition modifiée la passe en "Saisies".' +
+      '<b>✅ Saisies</b> : description rédigée ou validée par vous. <b>📊 Indicateurs des pages</b> : indicateurs ajoutés ou complétés par un scan du TdB (pages de synthèse). Cliquez sur une fiche pour la compléter ; enregistrer une définition modifiée la passe en "Saisies".' +
     '</div>' +
     (nonInit ? '<div class="purge-confirm" style="background:#FFF4D6;border-left-color:#D96B00">' + nonInit + ' fiche(s) migrée(s) avant la mise en place du suivi. ' +
       '<button type="button" class="btn btn--sm" id="btnDescInit">Initialiser le suivi</button> <span id="descInitStatus" style="font-size:12.5px"></span></div>' : '') +
@@ -1754,7 +1767,7 @@ function renderDescSuivi(){
         var auto = String(e.definition || '').trim() && !e.description_saisie;
         return '<div class="edit-result-row" data-desc-open="' + escapeHtml(e.id) + '">' +
           '<span>' + escapeHtml(e.libelle) + (auto ? ' <span title="Description automatique, à valider ou réécrire">🤖</span>' : '') + '</span>' +
-          '<span class="edit-result-meta">' + escapeHtml(e.type || '') + ' · ' + escapeHtml((e.pages || []).join(', ')) + (e.date_import ? ' · importée le ' + escapeHtml(e.date_import) : '') + '</span>' +
+          '<span class="edit-result-meta">' + ({champ: '🗂️', option: '☑️', indic: '📊'})[glossSuiviScope(e)] + ' ' + escapeHtml(e.source === 'indicateur' ? 'indicateur' : (e.type || '')) + ' · ' + escapeHtml((e.pages || []).join(', ')) + (e.date_import ? ' · importée le ' + escapeHtml(e.date_import) : '') + '</span>' +
         '</div>';
       }).join('') : '<div class="empty" style="padding:10px">Aucune fiche.</div>') +
     '</div>';
@@ -1765,6 +1778,9 @@ function renderDescSuivi(){
     r.addEventListener('click', function(){ renderEditForm(r.dataset.descOpen); });
   });
   document.getElementById('descInclNiveaux').addEventListener('change', renderDescSuivi);
+  card.querySelectorAll('input[name="descScope"]').forEach(function(r){
+    r.addEventListener('change', function(){ descSuiviScope = r.value; renderDescSuivi(); });
+  });
   var bi = document.getElementById('btnDescInit');
   if (bi) bi.addEventListener('click', function(){
     var st = document.getElementById('descInitStatus');
