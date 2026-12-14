@@ -245,15 +245,11 @@ footer.site .inner{max-width:1200px;margin:0 auto;padding:16px 24px;font-size:12
     <div id="glossImportSection" style="display:none">
       <div class="card" id="glossMigrationCard"></div>
       <div class="card" id="glossScanCard">
-        <h3 style="margin:0 0 8px">🔎 Assistant de scan du tableau de bord</h3>
-        <div class="form-hint" style="font-style:normal;margin-bottom:10px;line-height:1.6">
-          Ouvre une à une toutes les pages du tableau de bord RPE et leurs tableaux personnalisés, et capture les champs pour mettre à jour le glossaire.
-        </div>
+        <h3 style="margin:0 0 8px">1. Scanner le tableau de bord</h3>
         <ol style="margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7">
           <li><b>Installation (une seule fois)</b> : affichez la barre de favoris (Ctrl+Maj+B), puis <b>faites glisser</b> ce bouton dessus :
             <a id="glossScanBookmarklet" class="btn btn--sm" style="cursor:grab" title="Faites glisser ce bouton dans votre barre de favoris">🔎 Scan glossaire RPE</a></li>
-          <li><b>Scan</b> : ouvrez le tableau de bord RPE, cliquez sur le favori "🔎 Scan glossaire RPE", cochez les pages à scanner, puis cliquez sur <b>"▶️ Scanner la sélection"</b> dans le panneau qui apparaît en bas à droite. Les captures précédentes sont effacées automatiquement, chaque tableau en échec est retenté 2 fois. Ne touchez à rien pendant le scan (quelques minutes).</li>
-          <li><b>Import</b> : à la fin du scan, le fichier se télécharge automatiquement. Déposez-le ci-dessous et cliquez sur "Analyser".</li>
+          <li><b>Scan</b> : ouvrez le tableau de bord RPE, cliquez sur le favori, cochez les pages à scanner puis <b>"▶️ Scanner la sélection"</b>. Ne touchez à rien pendant le scan : un fichier se télécharge à la fin.</li>
         </ol>
         <details style="font-size:12.5px">
           <summary style="cursor:pointer">Le bouton ne veut pas se glisser dans les favoris ?</summary>
@@ -265,24 +261,16 @@ footer.site .inner{max-width:1200px;margin:0 auto;padding:16px 24px;font-size:12
         </details>
       </div>
       <div class="card" id="glossImportCard" style="display:none">
-        <h3 style="margin:0 0 8px">Importer une extraction des tableaux personnalisés</h3>
-        <div class="form-hint" style="font-style:normal;margin-bottom:10px;line-height:1.6">
-          <b>Comment extraire :</b> dans le tableau de bord, ouvrez le tableau personnalisé d'une page, clic droit sur le panneau "Dimensions / Mesures" &gt; <i>Inspecter</i>,
-          clic droit sur la ligne <code>&lt;div class="editToolbar" ...&gt;</code> &gt; <i>Copier &gt; Copier l'élément (outerHTML)</i>.
-          Collez-le ci-dessous ou enregistrez-le dans un fichier .html / .txt (un fichier par page, plusieurs fichiers possibles).<br>
-          <b>Ce qui est mis à jour :</b> uniquement la présence des champs sur chaque page (ajout, retrait, nouvelles fiches).
-          Définitions, groupes, hiérarchies, cas d'usage, sources et noms techniques déjà saisis ne sont jamais modifiés.
-          Une fiche qui n'apparaît plus sur aucune page est archivée (masquée, définitions conservées) et réactivée automatiquement si elle revient.
-        </div>
-        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px">Fichiers d'extraction (fichier de l'assistant de scan ou extractions manuelles)</label>
-        <input type="file" id="glossImportFiles" accept=".html,.htm,.txt" multiple style="margin-bottom:10px">
-        <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px">ou HTML collé</label>
-        <textarea class="edit-textarea" id="glossImportText" rows="4" placeholder="&lt;div class=&quot;editToolbar&quot; ...&gt;...&lt;/div&gt;"></textarea>
-        <button class="btn btn--sm" id="btnGlossAnalyse" style="margin-top:8px">🔍 Analyser (aucune écriture)</button>
-        <div id="glossImportPreview" style="margin-top:14px"></div>
-        <div id="glossStructPreview" style="margin-top:14px"></div>
-        <div id="glossSynthPreview" style="margin-top:14px"></div>
+        <h3 style="margin:0 0 8px">2. Déposer le fichier du scan</h3>
+        <input type="file" id="glossImportFiles" accept=".html,.htm,.txt" multiple>
+        <span class="form-hint" style="margin-left:6px">Le fichier <code>scan-tdb-rpe-....html</code> téléchargé à la fin du scan. Rien n'est modifié à cette étape.</span>
+        <details style="font-size:12.5px;margin-top:8px">
+          <summary style="cursor:pointer">Autre source : coller une extraction manuelle d'un tableau personnalisé</summary>
+          <textarea class="edit-textarea" id="glossImportText" rows="3" placeholder="&lt;div class=&quot;editToolbar&quot; ...&gt;...&lt;/div&gt;" style="margin-top:6px"></textarea>
+          <button type="button" class="btn btn--secondary btn--sm" id="btnGlossAnalyse">Analyser</button>
+        </details>
       </div>
+      <div class="card" id="glossUpdateCard" style="display:none"></div>
     </div>
 
     <div id="siteSection" style="display:none">
@@ -535,7 +523,6 @@ var db = firebase.firestore();
 var publishedById = {};
 var pendingCountsAdmin = {};
 var refPages = [];
-var pageAliases = {}; // nom de page du tableau de bord -> page du glossaire ('' = nouvelle page)
 var refSources = [];
 
 /* Mise en forme legere des descriptions : **gras**, *italique*, __souligne__, [lien](https://...),
@@ -612,7 +599,6 @@ function loadPublished(cb){
     var src = results[0];
     glossaireMigre = src.migre;
     refPages = src.ref.pages || [];
-    pageAliases = src.ref.alias_pages || {};
     refSources = src.ref.sources || [];
     publishedById = {};
     src.entries.forEach(function(e){ publishedById[e.id] = e; });
@@ -1788,7 +1774,6 @@ function renderDescSuivi(){
   });
 }
 
-var glossImportState = null;
 function renderGlossImportSection(){
   var mig = document.getElementById('glossMigrationCard');
   var nb = Object.keys(publishedById).filter(function(id){ return !publishedById[id].supprime; }).length;
@@ -1808,6 +1793,7 @@ function renderGlossImportSection(){
     });
     document.getElementById('glossImportCard').style.display = 'none';
     document.getElementById('glossScanCard').style.display = 'none';
+    document.getElementById('glossUpdateCard').style.display = 'none';
     return;
   }
   mig.innerHTML = '<p style="margin:0;font-size:13px">✅ Glossaire stocké dans Firebase : <b>' + nb + '</b> fiches publiées. ' +
@@ -1828,75 +1814,6 @@ function glossAllEntries(){
   var out = {};
   Object.keys(publishedById).forEach(function(id){ out[id] = publishedById[id]; });
   return out;
-}
-function glossRunAnalysis(){
-  var res = glossComputeImport(glossAllEntries(), glossImportState.extractions);
-  glossImportState.result = res;
-  var html = '';
-  res.reports.forEach(function(r, i){
-    var ex = glossImportState.extractions[i];
-    var pageList = glossKnownPages();
-    if (ex.page && pageList.indexOf(ex.page) === -1) pageList = pageList.concat([ex.page]);
-    var opts = '<option value="">- Choisir la page -</option>' + pageList.map(function(p){
-      return '<option value="' + escapeHtml(p) + '"' + (p === ex.page ? ' selected' : '') + '>' + escapeHtml(p) + '</option>';
-    }).join('');
-    function list(title, arr, color){
-      if (!arr.length) return '';
-      return '<details style="margin:4px 0"><summary style="cursor:pointer;color:' + color + '"><b>' + title + ' (' + arr.length + ')</b></summary>' +
-        '<ul style="margin:4px 0 0 18px;font-size:12.5px">' + arr.map(function(l){ return '<li>' + escapeHtml(l) + '</li>'; }).join('') + '</ul></details>';
-    }
-    var nbChanges = r.created.length + r.pageAdded.length + r.pageRemoved.length + r.archived.length + r.restored.length;
-    html += '<div class="card" style="padding:14px 16px">' +
-      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">' +
-        '<b>' + (ex.kind === 'options' ? '☑️ Options d\'affichage' : 'Tableau ' + (i + 1)) + '</b> <select data-gloss-page="' + i + '" class="edit-input" style="width:auto">' + opts + '</select>' +
-        '<span class="form-hint">' + ex.items.length + (ex.kind === 'options' ? ' case(s) à cocher' : ' champs lus') + ' · ' + r.unchanged + ' inchangés</span>' +
-      '</div>' +
-      (!ex.page ? '<p style="color:var(--ft-rouge);margin:4px 0">Page non reconnue : choisissez-la dans la liste.</p>' :
-        (nbChanges ? '' : '<p style="margin:4px 0">Aucun changement.</p>')) +
-      list('➕ Nouvelles fiches (à compléter)', r.created, '#1E7B4F') +
-      list('📄 Fiches existantes ajoutées à cette page', r.pageAdded, '#293378') +
-      list('♻️ Fiches réactivées', r.restored, '#293378') +
-      list('➖ Fiches retirées de cette page (restent sur leurs autres pages)', r.pageRemoved, '#B45309') +
-      list('📦 Fiches archivées (plus présentes sur aucune page, définitions conservées)', r.archived, '#B91C1C') +
-      list('⚠️ Ignorées (supprimées manuellement dans l\'admin)', r.ignored, '#6B7280') +
-    '</div>';
-  });
-  html += '<button class="btn btn--sm" id="btnGlossApply"' + (res.dirty.length ? '' : ' disabled') + '>✅ Appliquer la mise à jour (' + res.dirty.length + ' fiche(s) modifiée(s))</button> ' +
-    '<span id="glossApplyStatus" style="font-size:12.5px"></span>';
-  var holder = document.getElementById('glossImportPreview');
-  holder.innerHTML = html;
-  holder.querySelectorAll('[data-gloss-page]').forEach(function(sel){
-    sel.addEventListener('change', function(){
-      glossImportState.extractions[parseInt(sel.dataset.glossPage, 10)].page = sel.value;
-      glossRunAnalysis();
-    });
-  });
-  document.getElementById('btnGlossApply').addEventListener('click', function(){
-    var st = document.getElementById('glossApplyStatus');
-    var btn = this;
-    if (glossImportState.extractions.some(function(x){ return !x.page; })) { st.textContent = '❌ Choisissez la page de chaque tableau.'; return; }
-    btn.disabled = true;
-    glossWriteDocs(res.entries, res.dirty, st).then(function(){
-      return glossAddPagesToReferentiel(glossImportState.extractions.map(function(x){ return x.page; }));
-    }).then(function(){
-      return db.collection('glossaire_imports').add({
-        date: firebase.firestore.FieldValue.serverTimestamp(),
-        resume: res.reports.map(function(r){
-          return {page: r.page, ajouts: r.created.length, pages_ajoutees: r.pageAdded.length, reactivees: r.restored.length,
-            retraits: r.pageRemoved.length, archivees: r.archived.length, nouvelles_fiches: r.created};
-        })
-      });
-    }).then(function(){
-      st.textContent = '✅ Mise à jour appliquée. Les nouvelles fiches sont à compléter dans ✏️ Mode édition > 🆕 Nouvelles.';
-      glossImportState = null;
-      document.getElementById('glossImportText').value = '';
-      document.getElementById('glossImportFiles').value = '';
-      loadPublished(function(){ loadPropositions(); renderGlossImportSection(); });
-    }).catch(function(err){
-      st.textContent = '❌ Échec : ' + (err.message || err);
-      btn.disabled = false;
-    });
-  });
 }
 /* ==== Assistant de scan (favori execute dans DigDash) ====
    Fonction autonome convertie en favori "javascript:" : elle ne doit utiliser aucune variable exterieure. */
@@ -2184,6 +2101,7 @@ function rpeScanAssistant(){
     LV = live(); render();
     var todo = LV.views.filter(isSel).map(function(r){ return {rec: r, kind: r.kind === 'table' ? 'table' : 'synth'}; })
       .sort(function(x, y){ return (x.kind === 'table') - (y.kind === 'table'); });
+    data.structure = selStructure();
     if (!todo.length) { status('❌ Aucune page sélectionnée (ou aucune page Synthèse ni tableau personnalisé dans la sélection).'); running = false; render(); return; }
     /* 2. Captures une par une */
     for (var i = 0; i < todo.length && running; i++) {
@@ -2219,7 +2137,13 @@ function rpeScanAssistant(){
   }
   function status(t){ var e = D.querySelector('#' + ID + ' [data-c="msg"]'); if (e) e.textContent = t; }
   var LV = live();
-  data.structure = LV.structure;
+  /* Structure transmise a l'admin : uniquement les pages et vues selectionnees */
+  function selStructure(){
+    var st = {};
+    LV.views.filter(isSel).forEach(function(r){ (st[r.name] = st[r.name] || []).push(r.vue); });
+    return st;
+  }
+  data.structure = selStructure();
   function groups0(){ return Object.keys(LV.structure).length; }
   function render(){
     var p = D.getElementById(ID);
@@ -2265,7 +2189,7 @@ function rpeScanAssistant(){
     if (!c.dataset || c.dataset.view === undefined || running) return;
     sel = sel || {};
     sel[c.dataset.view] = c.checked;
-    saveSel(); render();
+    saveSel(); if (!running) data.structure = selStructure(); render();
   });
   p.querySelector('[data-c="pages"]').addEventListener('click', function(ev){
     var a = ev.target.closest && ev.target.closest('[data-sel],[data-grp]');
@@ -2326,7 +2250,6 @@ function glossParseMeta(html){
 }
 /* Nom de page du menu DigDash -> page du glossaire (identique, sinon contenue dans le nom, sinon nouvelle page) */
 function glossMapPage(name, known){
-  if (pageAliases.hasOwnProperty(name)) return pageAliases[name] || name;
   var k = glossSlug(name);
   var exact = known.filter(function(p){ return glossSlug(p) === k; })[0];
   /* Page d'un autre tableau de bord (nom "Tableau > Page") : correspondance exacte uniquement */
@@ -2338,96 +2261,6 @@ function glossAddPagesToReferentiel(pages){
   if (!add.length) return Promise.resolve(0);
   var all = refPages.concat(add);
   return db.collection('glossaire_meta').doc('referentiel').set({pages: all}, {merge: true}).then(function(){ refPages = all; return add.length; });
-}
-function glossSaveAlias(name, target){
-  pageAliases[name] = target;
-  var upd = {}; upd['alias_pages'] = pageAliases;
-  return db.collection('glossaire_meta').doc('referentiel').set(upd, {merge: true});
-}
-/* Renomme une page du glossaire (fiches, referentiel, definition de page) avec le nom du tableau de bord */
-function glossRenamePage(oldP, newP, statusEl){
-  var docs = {}, ids = [];
-  Object.keys(publishedById).forEach(function(id){
-    var e = publishedById[id];
-    if ((e.pages || []).indexOf(oldP) === -1) return;
-    var d = Object.assign({}, e);
-    d.pages = e.pages.map(function(p){ return p === oldP ? newP : p; }).filter(function(p, i, arr){ return arr.indexOf(p) === i; });
-    if (d.definitions_par_page && d.definitions_par_page[oldP] !== undefined) {
-      d.definitions_par_page = Object.assign({}, d.definitions_par_page);
-      d.definitions_par_page[newP] = d.definitions_par_page[oldP];
-      delete d.definitions_par_page[oldP];
-    }
-    docs[id] = d; ids.push(id);
-  });
-  return glossWriteDocs(docs, ids, statusEl).then(function(){
-    return db.collection('glossaire_meta').doc('referentiel').get();
-  }).then(function(m){
-    var ref = (m.exists && m.data()) || {};
-    var pages = (ref.pages || refPages).map(function(p){ return p === oldP ? newP : p; });
-    if (pages.indexOf(newP) === -1) pages.push(newP);
-    var defs = Object.assign({}, ref.page_definitions || {});
-    if (defs[oldP] !== undefined) { defs[newP] = defs[oldP]; delete defs[oldP]; }
-    delete pageAliases[newP];
-    refPages = pages;
-    return db.collection('glossaire_meta').doc('referentiel').set({pages: pages, page_definitions: defs, alias_pages: pageAliases}, {merge: true});
-  }).then(function(){ return ids.length; });
-}
-var glossLastTexts = null;
-function renderStructReport(meta){
-  var holder = document.getElementById('glossStructPreview');
-  if (!meta || !meta.structure || !Object.keys(meta.structure).length) { holder.innerHTML = ''; return; }
-  var known = glossKnownPages().filter(function(p){ return !meta.structure.hasOwnProperty(p) || refPages.indexOf(p) > -1; });
-  var rows = [], nouvelles = [], mapped = {};
-  Object.keys(meta.structure).forEach(function(g, gi){
-    var pg = glossMapPage(g, known), isNew = known.indexOf(pg) === -1, exact = pg === g && !isNew;
-    mapped[pg] = true;
-    if (isNew) nouvelles.push(pg);
-    var opts = '<option value="__new__"' + (isNew ? ' selected' : '') + '>🆕 Nouvelle page « ' + escapeHtml(g) + ' »</option>' +
-      known.slice().sort(function(a, b){ return a.localeCompare(b, 'fr'); }).map(function(k){
-        return '<option value="' + escapeHtml(k) + '"' + (!isNew && k === pg ? ' selected' : '') + '>= ' + escapeHtml(k) + '</option>';
-      }).join('');
-    rows.push('<tr><td style="padding:3px 8px 3px 0"><b>' + escapeHtml(g) + '</b><br><span class="form-hint">' + escapeHtml(meta.structure[g].join(', ')) + '</span></td>' +
-      '<td style="padding:3px 0">' + (exact ? '✅ ' + escapeHtml(pg) :
-        '<select class="edit-input" style="width:auto;max-width:330px" data-alias="' + gi + '">' + opts + '</select>' +
-        (!isNew ? ' <button type="button" class="btn btn--secondary btn--sm" data-rename="' + gi + '" title="Remplace « ' + escapeHtml(pg) + ' » par « ' + escapeHtml(g) + ' » dans tout le glossaire">✏️ Renommer en « ' + escapeHtml(g) + ' »</button>' : '')) +
-      '</td></tr>');
-  });
-  var names = Object.keys(meta.structure);
-  var absentes = refPages.filter(function(p){ return !mapped[p]; });
-  holder.innerHTML = '<div class="card" style="padding:12px 16px"><h3 style="margin:0 0 6px">🧭 Structure du tableau de bord</h3>' +
-    '<div class="form-hint" style="margin-bottom:8px">Chaque page du tableau de bord est reliée à une page du glossaire. Si une page a été renommée dans le tableau de bord, ' +
-    'choisissez sa page du glossaire (le choix est mémorisé) et, si vous le souhaitez, renommez-la. Sinon elle est créée comme nouvelle page à l\'application de l\'import.</div>' +
-    '<table style="width:100%;border-collapse:collapse;font-size:13px">' + rows.join('') + '</table>' +
-    (nouvelles.length ? '<p style="margin:8px 0 4px;color:#1E7B4F"><b>🆕 ' + nouvelles.length + ' nouvelle(s) page(s)</b> ' +
-      '<button type="button" class="btn btn--sm" id="btnAddNewPages">➕ Ajouter au glossaire</button></p>' : '') +
-    (absentes.length ? '<p style="margin:4px 0;color:#B45309">❔ Pages du glossaire non reliées au tableau de bord : ' + escapeHtml(absentes.join(', ')) + '</p>' : '') +
-    '<span id="addPagesStatus" style="font-size:12.5px"></span></div>';
-  var st = document.getElementById('addPagesStatus');
-  holder.querySelectorAll('[data-alias]').forEach(function(sel){
-    sel.addEventListener('change', function(){
-      var g = names[parseInt(sel.dataset.alias, 10)];
-      st.textContent = '⏳...';
-      glossSaveAlias(g, sel.value === '__new__' ? '' : sel.value).then(function(){ st.textContent = ''; if (glossLastTexts) glossAnalyseTexts(glossLastTexts); })
-        .catch(function(err){ st.textContent = '❌ ' + (err.message || err); });
-    });
-  });
-  holder.querySelectorAll('[data-rename]').forEach(function(btn){
-    btn.addEventListener('click', function(){
-      var g = names[parseInt(btn.dataset.rename, 10)], oldP = glossMapPage(g, known);
-      if (!confirm('Renommer la page « ' + oldP + ' » en « ' + g + ' » dans tout le glossaire ?')) return;
-      btn.disabled = true;
-      glossRenamePage(oldP, g, st).then(function(n){
-        st.textContent = '✅ Page renommée (' + n + ' fiche(s)).';
-        loadPublished(function(){ loadPropositions(); if (glossLastTexts) glossAnalyseTexts(glossLastTexts); });
-      }).catch(function(err){ st.textContent = '❌ ' + (err.message || err); btn.disabled = false; });
-    });
-  });
-  var b = document.getElementById('btnAddNewPages');
-  if (b) b.addEventListener('click', function(){
-    b.disabled = true;
-    glossAddPagesToReferentiel(nouvelles).then(function(n){ st.textContent = '✅ ' + n + ' page(s) ajoutée(s).'; })
-      .catch(function(err){ st.textContent = '❌ ' + (err.message || err); b.disabled = false; });
-  });
 }
 function glossParseOptions(html){
   var doc = new DOMParser().parseFromString(html, 'text/html');
@@ -2448,179 +2281,252 @@ function glossScanNoise(t){
     /^\s*(loading|chargement|veuillez patienter)[\s.…]*$/i.test(t.split(' | ')[0]) ||
     !/[a-zà-ÿ]/i.test(t.split(' | ')[0].replace(/\b(janv(ier)?|f[ée]vr?(ier)?|mars|avr(il)?|mai|juin|juil(let)?|ao[uû]t|sept(embre)?|oct(obre)?|nov(embre)?|d[ée]c(embre)?|t[1-4]|s[12]|trimestre|semestre|ann[ée]e|mois|du|au|de|à|le)\b\.?/gi, ''));
 }
-function glossSynthReport(frames, pages, orphans){
-  var byPage = {};
-  Object.keys(frames).forEach(function(fid){
-    var f = frames[fid];
-    if (!f.page || /_(breadcrumb|dropzones|wait)$/.test(fid)) return;
-    var page = glossMapPage(f.page, pages);
-    var nom = f.titre;
-    if (!nom || glossScanNoise(nom + ' ' + (f.texte || ''))) return;
-    var list = (byPage[page] = byPage[page] || []);
-    var ex = list.filter(function(c){ return c.nom === nom; })[0];
-    if (ex) { if (!ex.description && f.description) ex.description = f.description; return; }
-    list.push({nom: nom, cle: glossSlug(nom), texte: glossSlug(f.texte || ''), description: String(f.description || '').trim()});
-  });
-  var orphByPage = {};
-  Object.keys(orphans || {}).forEach(function(k){
-    var o = orphans[k], pg = glossMapPage(o.page, pages), d = o.infos && (o.infos.Description || o.infos[Object.keys(o.infos)[0]]);
-    if (d) { var l = (orphByPage[pg] = orphByPage[pg] || []); if (l.indexOf(d) === -1) l.push(d); }
-  });
-  var allIndics = Object.keys(publishedById).map(function(id){ return publishedById[id]; })
-    .filter(function(e){ return !e.supprime && e.source === 'indicateur'; });
-  return Object.keys(byPage).sort().map(function(page){
-    var comps = byPage[page];
-    var indics = allIndics.filter(function(e){ return (e.pages || []).indexOf(page) > -1; });
-    function matches(c, e){
-      var k = glossSlug(e.libelle);
-      return k && (c.cle.indexOf(k) > -1 || k.indexOf(c.cle) > -1 || c.texte.indexOf(k) > -1);
-    }
-    /* Fiche la plus proche : meme libelle, sinon libelle le plus long contenu ; a defaut meme libelle sur une autre page */
-    function bestFiche(c){
-      var exact = indics.filter(function(e){ return glossSlug(e.libelle) === c.cle; })[0];
-      if (exact) return exact;
-      var hit = indics.filter(function(e){ return matches(c, e); }).sort(function(a, b){ return b.libelle.length - a.libelle.length; })[0];
-      return hit || allIndics.filter(function(e){ return glossSlug(e.libelle) === c.cle; })[0] || null;
-    }
-    var seen = {}, sansFiche = [], props = [], dejaSaisies = 0;
-    comps.forEach(function(c){
-      indics.filter(function(e){ return matches(c, e); }).forEach(function(e){ seen[e.id] = true; });
-      var fi = bestFiche(c);
-      if (fi) seen[fi.id] = true;
-      if (!c.description) { if (!fi && sansFiche.indexOf(c.nom) === -1) sansFiche.push(c.nom); return; }
-      if (!fi) { props.push({kind: 'new', page: page, nom: c.nom, desc: c.description}); return; }
-      if (fi.description_saisie) { dejaSaisies++; return; }
-      if (glossClean(fi.definition) === glossClean(c.description) && (fi.pages || []).indexOf(page) > -1) return;
-      props.push({kind: 'maj', page: page, nom: c.nom, desc: c.description, id: fi.id, libelle: fi.libelle, old: fi.definition || ''});
-    });
-    return {page: page, composants: comps.length, retrouves: Object.keys(seen).length, sansFiche: sansFiche, props: props, dejaSaisies: dejaSaisies,
-      orphelines: orphByPage[page] || [],
-      nonVus: indics.filter(function(e){ return !seen[e.id]; }).map(function(e){ return e.libelle; })};
-  });
+/* ==== Mise a jour du glossaire depuis un fichier de scan : une seule etape de verification, un seul bouton ====
+   Le glossaire suit les noms de pages du tableau de bord : une page renommee dans le tableau de bord
+   remplace l'ancienne page du glossaire (fiches, definitions par page, referentiel). */
+var glossUpd = null;
+function glossItemCle(it){
+  var champ = glossCleanChamp(it.champ);
+  return it.type + ':' + glossSlug(it.niveau ? champ + ' - ' + it.niveau : champ);
 }
-var glossSynthProps = [];
-function renderSynthReport(rep){
-  var holder = document.getElementById('glossSynthPreview');
-  glossSynthProps = [];
-  if (!rep.length) { holder.innerHTML = ''; return; }
-  function list(title, arr, color){
-    if (!arr.length) return '';
-    return '<details style="margin:4px 0"><summary style="cursor:pointer;color:' + color + '"><b>' + title + ' (' + arr.length + ')</b></summary>' +
-      '<ul style="margin:4px 0 0 18px;font-size:12.5px">' + arr.map(function(l){ return '<li style="white-space:pre-line">' + escapeHtml(l) + '</li>'; }).join('') + '</ul></details>';
+function glossScanPages(G){
+  var out = [];
+  function add(p){ if (p && out.indexOf(p) === -1) out.push(p); }
+  Object.keys(G.meta.structure || {}).forEach(add);
+  G.tables.forEach(function(x){ add(x.tdbPage); });
+  Object.keys(G.frames).forEach(function(k){ add(G.frames[k].page); });
+  Object.keys(G.options).forEach(function(k){ add(G.options[k].page); });
+  return out;
+}
+/* Propose pour chaque page scannee absente du glossaire l'ancienne page qu'elle remplace :
+   nom contenu, sinon page qui partage le plus de champs / d'indicateurs (40 % minimum). */
+function glossSuggestChoices(G){
+  var known = glossKnownPages(), names = glossScanPages(G), choices = {}, taken = {};
+  names.forEach(function(n){ if (known.indexOf(n) > -1) taken[n] = true; });
+  var entries = Object.keys(publishedById).map(function(id){ return publishedById[id]; }).filter(function(e){ return !e.supprime; });
+  names.forEach(function(n){
+    if (known.indexOf(n) > -1) return;
+    var free = known.filter(function(p){ return !taken[p]; });
+    var cand = free.filter(function(p){ return glossSlug(p) === glossSlug(n); })[0] || (n.indexOf(' > ') === -1 ? glossDetectPage(n, free) : '');
+    if (!cand) {
+      var score = {}, total = 0;
+      G.tables.filter(function(x){ return x.tdbPage === n; }).forEach(function(x){
+        x.items.forEach(function(it){
+          total++;
+          var c = glossItemCle(it), seenP = {};
+          entries.forEach(function(e){ if (e.cle_import === c) (e.pages || []).forEach(function(p){ if (!seenP[p]) { seenP[p] = 1; score[p] = (score[p] || 0) + 1; } }); });
+        });
+      });
+      Object.keys(G.frames).forEach(function(k){
+        var f = G.frames[k];
+        if (f.page !== n) return;
+        total++;
+        var t = glossSlug(f.titre + ' ' + (f.texte || '')), seenP = {};
+        entries.forEach(function(e){
+          var l = glossSlug(e.libelle);
+          if (e.source === 'indicateur' && l.length > 3 && t.indexOf(l) > -1) (e.pages || []).forEach(function(p){ if (!seenP[p]) { seenP[p] = 1; score[p] = (score[p] || 0) + 1; } });
+        });
+      });
+      var best = free.filter(function(p){ return score[p]; }).sort(function(a, b){ return score[b] - score[a]; })[0];
+      if (best && score[best] >= Math.max(2, total * 0.4)) cand = best;
+    }
+    choices[n] = cand || '';
+    if (cand) taken[cand] = true;
+  });
+  return choices;
+}
+function glossApplyRenames(W0, renames){
+  var W = {}, ids = [];
+  Object.keys(W0).forEach(function(id){
+    var e = W0[id];
+    if (!(e.pages || []).some(function(p){ return renames.hasOwnProperty(p); })) { W[id] = e; return; }
+    var d = JSON.parse(JSON.stringify(e));
+    d.pages = e.pages.map(function(p){ return renames[p] || p; }).filter(function(p, i, arr){ return arr.indexOf(p) === i; });
+    if (d.definitions_par_page) Object.keys(renames).forEach(function(o){
+      if (d.definitions_par_page[o] !== undefined) { d.definitions_par_page[renames[o]] = d.definitions_par_page[o]; delete d.definitions_par_page[o]; }
+    });
+    W[id] = d; ids.push(id);
+  });
+  return {W: W, ids: ids};
+}
+/* Descriptions des infobulles -> definitions des fiches indicateur (jamais sur une description saisie) */
+function glossDescProps(frames, W){
+  var indics = Object.keys(W).map(function(id){ return W[id]; }).filter(function(e){ return !e.supprime && e.source === 'indicateur'; });
+  var props = [], seen = {};
+  Object.keys(frames).forEach(function(k){
+    var f = frames[k], d = String(f.description || '').trim(), t = f.titre;
+    if (!d || !t || !f.page || glossScanNoise(t + ' ' + (f.texte || ''))) return;
+    var c = glossSlug(t), key = f.page + '|' + c;
+    if (seen[key]) return;
+    seen[key] = true;
+    var onPage = indics.filter(function(e){ return (e.pages || []).indexOf(f.page) > -1; });
+    var fi = onPage.filter(function(e){ return glossSlug(e.libelle) === c; })[0] ||
+      onPage.filter(function(e){ var l = glossSlug(e.libelle); return l.length > 3 && (c.indexOf(l) > -1 || l.indexOf(c) > -1); })
+        .sort(function(a, b){ return b.libelle.length - a.libelle.length; })[0] ||
+      indics.filter(function(e){ return glossSlug(e.libelle) === c; })[0];
+    if (!fi) { props.push({kind: 'new', page: f.page, nom: t, desc: d}); return; }
+    if (fi.description_saisie) return;
+    if (glossClean(fi.definition) === glossClean(d) && (fi.pages || []).indexOf(f.page) > -1) return;
+    props.push({kind: 'maj', page: f.page, id: fi.id, nom: fi.libelle, desc: d, old: fi.definition || ''});
+  });
+  return props;
+}
+function glossAnalyseTexts(texts){
+  var G = {meta: {structure: {}, tablePages: {}}, frames: {}, options: {}, tables: [], manual: {}};
+  var byFrame = {};
+  texts.forEach(function(t){
+    var m = glossParseMeta(t);
+    if (m) ['structure', 'tablePages'].forEach(function(k){ Object.keys(m[k] || {}).forEach(function(x){ G.meta[k][x] = m[k][x]; }); });
+    glossParseExtractions(t).forEach(function(x){ byFrame[x.frameId] = x; });
+    var f = glossParseFrames(t); Object.keys(f).forEach(function(k){ G.frames[k] = f[k]; });
+    var o = glossParseOptions(t); Object.keys(o).forEach(function(k){ G.options[k] = o[k]; });
+  });
+  G.tables = Object.keys(byFrame).map(function(k){
+    var x = byFrame[k];
+    x.tdbPage = G.meta.tablePages['subdivdims_' + x.frameId] || glossDetectPage(x.frameId, glossKnownPages()) || '';
+    return x;
+  });
+  G.choices = glossSuggestChoices(G);
+  glossUpd = G;
+  renderGlossUpdate();
+}
+function renderGlossUpdate(){
+  var G = glossUpd, card = document.getElementById('glossUpdateCard');
+  card.style.display = 'block';
+  var known = glossKnownPages(), names = glossScanPages(G);
+  if (!names.length && !G.tables.length) { card.innerHTML = '<p style="color:var(--ft-rouge);margin:0">❌ Ce fichier ne contient aucune capture du tableau de bord.</p>'; return; }
+  var renames = {};
+  Object.keys(G.choices).forEach(function(n){ if (G.choices[n]) renames[G.choices[n]] = n; });
+  var R = glossApplyRenames(glossAllEntries(), renames);
+  /* Extractions : tableaux + options d'affichage, par page du tableau de bord */
+  var ex = G.tables.map(function(x){ return {frameId: x.frameId, items: x.items, page: x.tdbPage || G.manual[x.frameId] || ''}; });
+  var optByPage = {};
+  Object.keys(G.options).forEach(function(k){
+    var o = G.options[k], l = (optByPage[o.page] = optByPage[o.page] || []);
+    if (!l.some(function(it){ return it.champ === o.libelle; })) l.push({type: 'option', categorie: 'Options d\'affichage', champ: o.libelle, niveau: null});
+  });
+  if (Object.keys(G.options).length || G.meta.tablePages && Object.keys(G.meta.tablePages).length) {
+    names.forEach(function(pg){ if (optByPage[pg] || G.tables.some(function(x){ return x.tdbPage === pg; })) ex.push({frameId: 'options-' + pg, kind: 'options', page: pg, items: optByPage[pg] || []}); });
   }
-  function propsHtml(r){
-    if (!r.props.length) return '';
-    return '<details open style="margin:4px 0"><summary style="cursor:pointer;color:#293378"><b>✍️ Descriptions du tableau de bord à reprendre (' + r.props.length + ')</b></summary>' +
-      r.props.map(function(pr){
-        var i = glossSynthProps.push(pr) - 1;
-        return '<label style="display:block;margin:6px 0 6px 4px;font-size:12.5px;line-height:1.45"><input type="checkbox" data-synth-prop="' + i + '" checked> ' +
-          (pr.kind === 'new' ? '🆕 <b>Nouvelle fiche indicateur</b> : ' + escapeHtml(pr.nom) : '🔄 <b>' + escapeHtml(pr.libelle) + '</b>' + (pr.old ? ' <span class="form-hint">(remplace la description automatique)</span>' : ' <span class="form-hint">(fiche sans description)</span>')) +
-          '<div style="margin:2px 0 0 22px;color:#374151;white-space:pre-line">' + escapeHtml(pr.desc) + '</div></label>';
-      }).join('') + '</details>';
-  }
-  var html = '<h3 style="margin:0 0 6px">📄 Pages Synthèse</h3>' +
-    '<div class="form-hint" style="margin-bottom:8px">Composants capturés sur chaque page, rapprochés par leur nom des fiches "indicateur". ' +
-    'Les descriptions des infobulles du tableau de bord sont proposées comme définition : elles restent "🤖 automatiques" (à valider dans ✏️ Mode édition) et ne remplacent jamais une description que vous avez saisie.</div>' +
-    rep.map(function(r){
-      return '<div class="card" style="padding:12px 16px"><b>' + escapeHtml(r.page) + '</b> <span class="form-hint">' + r.composants + ' composants · ' + r.retrouves + ' fiche(s) indicateur retrouvée(s)' +
-        (r.dejaSaisies ? ' · ' + r.dejaSaisies + ' description(s) déjà saisie(s), non modifiée(s)' : '') + '</span>' +
-        propsHtml(r) +
-        list('🆕 Composants sans fiche ni description', r.sansFiche, '#1E7B4F') +
-        list('💬 Descriptions non rattachées à un composant', r.orphelines, '#6B7280') +
-        list('❔ Fiches indicateur de la page non retrouvées dans le scan', r.nonVus, '#B45309') + '</div>';
+  var exOk = ex.filter(function(x){ return x.page; });
+  var res = glossComputeImport(R.W, exOk);
+  var props = glossDescProps(G.frames, res.entries);
+  var ids = R.ids.concat(res.dirty).filter(function(id, i, arr){ return arr.indexOf(id) === i; });
+
+  /* 1. Pages */
+  var oldPages = known.filter(function(p){ return names.indexOf(p) === -1; }).sort(function(a, b){ return a.localeCompare(b, 'fr'); });
+  var pageRows = names.filter(function(n){ return known.indexOf(n) === -1; }).map(function(n){
+    var opts = '<option value="">🆕 nouvelle page</option>' + oldPages.map(function(p){
+      return '<option value="' + escapeHtml(p) + '"' + (G.choices[n] === p ? ' selected' : '') + '>remplace « ' + escapeHtml(p) + ' » (page renommée)</option>';
     }).join('');
-  if (glossSynthProps.length) html += '<button type="button" class="btn btn--sm" id="btnSynthApply">✍️ Appliquer les descriptions cochées</button> <span id="synthApplyStatus" style="font-size:12.5px"></span>';
-  holder.innerHTML = html;
-  var b = document.getElementById('btnSynthApply');
-  if (b) b.addEventListener('click', function(){
-    var st = document.getElementById('synthApplyStatus');
-    var chosen = Array.prototype.filter.call(holder.querySelectorAll('[data-synth-prop]'), function(c){ return c.checked; })
-      .map(function(c){ return glossSynthProps[parseInt(c.dataset.synthProp, 10)]; });
-    if (!chosen.length) { st.textContent = 'Aucune description cochée.'; return; }
-    var docs = {}, ids = [], W = glossAllEntries();
-    chosen.forEach(function(pr){
-      var d;
+    return '<tr><td style="padding:4px 10px 4px 0"><b>' + escapeHtml(n) + '</b></td><td><select class="edit-input" style="width:auto;max-width:360px" data-choice="' + escapeHtml(n) + '">' + opts + '</select></td></tr>';
+  });
+  /* 2. Champs */
+  var rows = res.reports.map(function(r, i){
+    var x = exOk[i], added = r.pageAdded.concat(r.restored), removed = r.pageRemoved.concat(r.archived);
+    if (x.kind === 'options' && !r.created.length && !added.length && !removed.length) return '';
+    function det(arr){ return arr.length ? '<details><summary style="cursor:pointer">' + arr.length + '</summary><div style="font-size:12px;max-height:180px;overflow:auto">' + arr.map(escapeHtml).join('<br>') + '</div></details>' : '<span class="form-hint">0</span>'; }
+    return '<tr style="vertical-align:top;border-top:1px solid var(--ft-border)"><td style="padding:4px 10px 4px 0">' + escapeHtml(x.page) + (x.kind === 'options' ? ' <span class="form-hint">(cases à cocher)</span>' : '') + '</td>' +
+      '<td>' + det(r.created) + '</td><td>' + det(added) + '</td><td>' + det(removed) + '</td></tr>';
+  }).join('');
+  var manual = ex.filter(function(x){ return !x.page; }).map(function(x){
+    return '<p style="margin:4px 0">Tableau sans page reconnue (' + x.items.length + ' champs) : <select class="edit-input" style="width:auto" data-manual="' + escapeHtml(x.frameId) + '"><option value="">- choisir -</option>' +
+      known.concat(names.filter(function(n){ return known.indexOf(n) === -1; })).map(function(p){ return '<option>' + escapeHtml(p) + '</option>'; }).join('') + '</select></p>';
+  }).join('');
+  /* 3. Descriptions */
+  var descHtml = props.map(function(pr, i){
+    return '<label style="display:block;margin:5px 0;font-size:12.5px"><input type="checkbox" data-prop="' + i + '" checked> <b>' + escapeHtml(pr.nom) + '</b> ' +
+      '<span class="form-hint">' + escapeHtml(pr.page) + (pr.kind === 'new' ? ' · nouvelle fiche' : '') + '</span><div style="margin-left:22px;color:#374151;white-space:pre-line">' + escapeHtml(pr.desc) + '</div></label>';
+  }).join('');
+  var nbChamps = res.reports.reduce(function(a, r){ return a + r.created.length + r.pageAdded.length + r.restored.length + r.pageRemoved.length + r.archived.length; }, 0);
+
+  card.innerHTML = '<h3 style="margin:0 0 4px">3. Vérifier puis mettre à jour</h3>' +
+    '<p class="form-hint" style="margin:0 0 10px">Rien n\'est encore modifié. Vos définitions, groupes, hiérarchies et cas d\'usage ne sont jamais écrasés.</p>' +
+    (pageRows.length ? '<h4 style="margin:10px 0 4px">📄 Pages absentes du glossaire</h4>' +
+      '<p class="form-hint" style="margin:0 0 4px">Si une page a seulement été renommée dans le tableau de bord, choisissez l\'ancienne page : ses fiches prendront le nouveau nom.</p>' +
+      '<table style="font-size:13px">' + pageRows.join('') + '</table>' : '') +
+    '<h4 style="margin:12px 0 4px">🗂️ Champs des tableaux personnalisés</h4>' + manual +
+    (rows ? '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left"><th>Page</th><th>➕ Nouveaux (à décrire)</th><th>📄 Ajoutés à la page</th><th>➖ Retirés de la page</th></tr>' + rows + '</table>' +
+      '<p class="form-hint" style="margin:4px 0 0">Un champ retiré de toutes ses pages est masqué, sa fiche est conservée.</p>' : '<p style="margin:0">Aucun changement.</p>') +
+    '<h4 style="margin:12px 0 4px">✍️ Descriptions reprises du tableau de bord (' + props.length + ')</h4>' +
+    (props.length ? '<p class="form-hint" style="margin:0 0 4px">Reprises comme définition 🤖 automatique (à valider ensuite). Décochez celles à ne pas reprendre.</p>' +
+      '<details><summary style="cursor:pointer">Voir les descriptions</summary>' + descHtml + '</details>' : '<p style="margin:0">Aucune nouvelle description.</p>') +
+    '<div style="margin-top:14px"><button type="button" class="btn" id="btnGlossUpdate"' + (ids.length || props.length || Object.keys(renames).length ? '' : ' disabled') + '>✅ Mettre à jour le glossaire</button> ' +
+    '<span id="glossUpdateStatus" style="font-size:12.5px"></span></div>';
+
+  card.querySelectorAll('[data-choice]').forEach(function(sel){
+    sel.addEventListener('change', function(){
+      var n = sel.dataset.choice;
+      Object.keys(G.choices).forEach(function(k){ if (k !== n && sel.value && G.choices[k] === sel.value) G.choices[k] = ''; });
+      G.choices[n] = sel.value;
+      renderGlossUpdate();
+    });
+  });
+  card.querySelectorAll('[data-manual]').forEach(function(sel){
+    sel.addEventListener('change', function(){ G.manual[sel.dataset.manual] = sel.value; renderGlossUpdate(); });
+  });
+  document.getElementById('btnGlossUpdate').addEventListener('click', function(){
+    var st = document.getElementById('glossUpdateStatus'), btn = this;
+    if (ex.some(function(x){ return !x.page; })) { st.textContent = '❌ Choisissez la page de chaque tableau.'; return; }
+    var docs = res.entries, write = ids.slice();
+    Array.prototype.forEach.call(card.querySelectorAll('[data-prop]'), function(c){
+      if (!c.checked) return;
+      var pr = props[parseInt(c.dataset.prop, 10)];
       if (pr.kind === 'maj') {
-        d = Object.assign({}, docs[pr.id] || W[pr.id]);
-        d.definition = pr.desc;
-        d.description_saisie = false;
-        d.definition_source = 'tdb';
+        var d = Object.assign({}, docs[pr.id]);
+        d.definition = pr.desc; d.description_saisie = false; d.definition_source = 'tdb';
         if ((d.pages || []).indexOf(pr.page) === -1) d.pages = (d.pages || []).concat([pr.page]);
         docs[pr.id] = d;
-        if (ids.indexOf(pr.id) === -1) ids.push(pr.id);
+        if (write.indexOf(pr.id) === -1) write.push(pr.id);
       } else {
-        var id = glossUniqueId(Object.assign({}, W, docs), 'indicateur--' + glossSlug(pr.nom), pr.page);
+        var id = glossUniqueId(docs, 'indicateur--' + glossSlug(pr.nom), pr.page);
         docs[id] = {id: id, libelle: pr.nom, type: 'mesure', source: 'indicateur', kpi: false, categorie: '', definition: pr.desc,
           definition_source: 'tdb', cas_usage: '', modalites: null, periode_calcul: '', pages: [pr.page], sources: [], noms_techniques: [],
           hierarchie: null, groupe: '', description_saisie: false, nouvelle_import: true, date_import: glossToday()};
-        ids.push(id);
+        write.push(id);
       }
     });
-    b.disabled = true;
-    glossWriteDocs(docs, ids, st).then(function(){
-      return glossAddPagesToReferentiel(chosen.map(function(pr){ return pr.page; }));
+    btn.disabled = true;
+    glossWriteDocs(docs, write, st).then(function(){
+      return db.collection('glossaire_meta').doc('referentiel').get();
+    }).then(function(m){
+      var ref = (m.exists && m.data()) || {};
+      var pages = (ref.pages || refPages).map(function(p){ return renames[p] || p; });
+      names.forEach(function(n){ if (pages.indexOf(n) === -1) pages.push(n); });
+      var defs = Object.assign({}, ref.page_definitions || {});
+      Object.keys(renames).forEach(function(o){ if (defs[o] !== undefined) { defs[renames[o]] = defs[o]; delete defs[o]; } });
+      refPages = pages;
+      return db.collection('glossaire_meta').doc('referentiel').set({pages: pages, page_definitions: defs}, {merge: true});
     }).then(function(){
-      st.textContent = '✅ ' + ids.length + ' fiche(s) mise(s) à jour. À valider dans ✏️ Mode édition (descriptions 🤖).';
-      loadPublished(function(){ loadPropositions(); });
-    }).catch(function(err){ st.textContent = '❌ ' + (err.message || err); b.disabled = false; });
+      return db.collection('glossaire_imports').add({
+        date: firebase.firestore.FieldValue.serverTimestamp(),
+        pages_renommees: renames,
+        resume: res.reports.map(function(r, i){
+          return {page: exOk[i].page, ajouts: r.created.length, pages_ajoutees: r.pageAdded.length, reactivees: r.restored.length,
+            retraits: r.pageRemoved.length, archivees: r.archived.length, nouvelles_fiches: r.created};
+        }),
+        descriptions: write.length
+      });
+    }).then(function(){
+      st.textContent = '';
+      card.innerHTML = '<p style="margin:0">✅ Glossaire mis à jour (' + write.length + ' fiche(s)). Les nouvelles fiches et les descriptions 🤖 sont à vérifier dans ✏️ Mode édition > Suivi des descriptions.</p>';
+      glossUpd = null;
+      document.getElementById('glossImportFiles').value = '';
+      document.getElementById('glossImportText').value = '';
+      loadPublished(function(){ loadPropositions(); renderGlossImportSection(); });
+    }).catch(function(err){ st.textContent = '❌ Échec : ' + (err.message || err); btn.disabled = false; });
   });
 }
-
-document.getElementById('btnGlossAnalyse').addEventListener('click', function(){
+function glossReadInputs(){
   var files = Array.prototype.slice.call(document.getElementById('glossImportFiles').files || []);
   var pasted = document.getElementById('glossImportText').value;
   Promise.all(files.map(function(f){ return f.text(); })).then(function(texts){
     if (pasted.trim()) texts.push(pasted);
-    glossLastTexts = texts;
-    glossAnalyseTexts(texts);
+    if (texts.length) glossAnalyseTexts(texts);
   });
-});
-function glossAnalyseTexts(texts){
-  var preview = document.getElementById('glossImportPreview');
-  (function(){
-    var extractions = [], frames = {}, byFrame = {}, options = {}, hasOptions = false, meta = {structure: {}, tablePages: {}, orphans: {}}, hasMeta = false;
-    texts.forEach(function(t){
-      var m = glossParseMeta(t);
-      if (m) {
-        hasMeta = true;
-        ['structure', 'tablePages', 'orphans'].forEach(function(k){ Object.keys(m[k] || {}).forEach(function(x){ meta[k][x] = m[k][x]; }); });
-      }
-      glossParseExtractions(t).forEach(function(x){ byFrame[x.frameId] = x; });
-      var f = glossParseFrames(t);
-      Object.keys(f).forEach(function(k){ frames[k] = f[k]; });
-      if (/id="rpe-scan-options"/.test(t)) hasOptions = true;
-      var o = glossParseOptions(t);
-      Object.keys(o).forEach(function(k){ options[k] = o[k]; });
-    });
-    extractions = Object.keys(byFrame).map(function(k){
-      var x = byFrame[k], tp = meta.tablePages['subdivdims_' + x.frameId];
-      if (tp) x.fixedPage = glossMapPage(tp, glossKnownPages());
-      return x;
-    });
-    renderStructReport(hasMeta ? meta : null);
-    /* Options d'affichage : une extraction par page (uniquement si le fichier vient de l'assistant de scan) */
-    if (hasOptions) {
-      var optByPage = {};
-      Object.keys(options).forEach(function(k){
-        var o = options[k];
-        var pg = glossMapPage(o.page, glossKnownPages());
-        var lst = (optByPage[pg] = optByPage[pg] || []);
-        if (!lst.some(function(it){ return it.champ === o.libelle; })) lst.push({type: 'option', categorie: 'Options d\'affichage', champ: o.libelle, niveau: null});
-      });
-      Object.keys(optByPage).forEach(function(pg){
-        extractions.push({frameId: 'options-' + pg, kind: 'options', fixedPage: pg, items: optByPage[pg]});
-      });
-    }
-    renderSynthReport(glossSynthReport(frames, glossKnownPages(), meta.orphans));
-    if (!extractions.length) {
-      preview.innerHTML = '<p style="color:var(--ft-rouge)">❌ Aucun tableau personnalisé reconnu. Copiez l\'élément HTML du panneau "Dimensions / Mesures" (div <code>editToolbar</code>).</p>';
-      return;
-    }
-    extractions.forEach(function(x){ x.page = x.fixedPage || glossDetectPage(x.frameId, glossKnownPages()); });
-    glossImportState = {extractions: extractions};
-    glossRunAnalysis();
-  })();
 }
+document.getElementById('glossImportFiles').addEventListener('change', glossReadInputs);
+document.getElementById('btnGlossAnalyse').addEventListener('click', glossReadInputs);
 /* ==== GLOSS-IMPORT-END ==== */
 
 
