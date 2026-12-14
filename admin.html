@@ -2080,32 +2080,59 @@ function rpeScanAssistant(){
       try { el.dispatchEvent(new w.MouseEvent(t, {bubbles: true, cancelable: true, view: w, clientX: r.left + 4, clientY: r.top + 4})); } catch (e) {}
     });
   }
+  function slugT(t){ return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  /* Composant de la page dont le titre (ou a defaut le texte) correspond au libelle de l'infobulle */
+  function frameForLabel(pg, lib){
+    var s = slugT(lib), ks = Object.keys(data.frames).filter(function(k){ return k.indexOf(pg.id + '|') === 0; });
+    if (s.length < 4) return null;
+    return ks.filter(function(k){ return slugT(data.frames[k].titre) === s; })[0] ||
+      ks.filter(function(k){ return (' ' + slugT(data.frames[k].titre + ' ' + data.frames[k].texte) + ' ').indexOf(' ' + s + ' ') > -1; })[0] || null;
+  }
+  async function waitHidden(ms){ var t0 = Date.now(); while (shownTip() && Date.now() - t0 < ms) await sleep(100); }
+  /* Survole l'icone "description" de chaque composant et rattache l'infobulle affichee. Controle par le libelle
+     de l'infobulle (<ins>) : une infobulle affichee en retard (celle du composant precedent) est rattachee au bon
+     composant ou ignoree. Deux passages pour les composants restes sans description. */
   async function hoverDescriptions(pg){
-    var n = 0, keys = Object.keys(data.frames).filter(function(k){ return k.indexOf(pg.id + '|') === 0 && !data.frames[k].description; });
-    for (var i = 0; i < keys.length; i++) {
-      var f = D.getElementById(keys[i].split('|')[1]);
-      var tb = f && D.getElementById('toolBar_' + f.id.replace(/^frame_/, ''));
-      var icon = tb && tb.querySelector('.x-tool-description');
-      if (!icon || icon.style.display === 'none') continue;
-      var before = shownTip(), beforeTxt = before ? before.textContent : '';
-      fire(f, ['mouseover', 'mouseenter', 'mousemove']);
-      fire(icon, ['mouseover', 'mouseenter', 'mousemove']);
-      var tip = null, t0 = Date.now();
-      while (Date.now() - t0 < 1500) {
-        await sleep(150);
-        tip = shownTip();
-        if (tip && tip.textContent !== beforeTxt) break;
-      }
-      fire(icon, ['mouseout', 'mouseleave']);
-      fire(f, ['mouseout', 'mouseleave']);
-      if (tip && tip.textContent !== beforeTxt) {
-        var sec = parseTip(tip), rec = data.frames[keys[i]];
-        rec.description = sec.Description || sec[Object.keys(sec).filter(function(k){ return k !== '_libelle'; })[0]] || '';
-        rec.infos = sec;
+    var n = 0;
+    for (var pass = 0; pass < 2; pass++) {
+      var keys = Object.keys(data.frames).filter(function(k){ return k.indexOf(pg.id + '|') === 0 && !data.frames[k].description; });
+      for (var i = 0; i < keys.length; i++) {
+        if (data.frames[keys[i]].description) continue;
+        var f = D.getElementById(keys[i].split('|')[1]);
+        var tb = f && D.getElementById('toolBar_' + f.id.replace(/^frame_/, ''));
+        var icon = tb && tb.querySelector('.x-tool-description');
+        if (!icon || icon.style.display === 'none') continue;
+        await waitHidden(1500);
+        var beforeTxt = shownTip() ? shownTip().textContent : '';
+        fire(f, ['mouseover', 'mouseenter', 'mousemove']);
+        fire(icon, ['mouseover', 'mouseenter', 'mousemove']);
+        var tip = null, t0 = Date.now();
+        while (Date.now() - t0 < (pass ? 3500 : 2500)) {
+          await sleep(150);
+          tip = shownTip();
+          if (tip && tip.textContent !== beforeTxt) break;
+          tip = null;
+        }
+        if (tip) await sleep(200);
+        var sec = tip ? parseTip(tip) : null;
+        fire(icon, ['mouseout', 'mouseleave']);
+        fire(f, ['mouseout', 'mouseleave']);
+        if (!sec) continue;
+        var desc = sec.Description || sec[Object.keys(sec).filter(function(k){ return k !== '_libelle'; })[0]] || '';
+        if (!desc) continue;
+        var target = keys[i];
+        if (sec._libelle) {
+          var m = frameForLabel(pg, sec._libelle);
+          if (m && m !== target) { if (data.frames[m].description) continue; target = m; }
+        }
+        /* meme texte deja rattache a un autre composant de la page : infobulle en retard, ignoree */
+        if (Object.keys(data.frames).some(function(k){ return k !== target && k.indexOf(pg.id + '|') === 0 && data.frames[k].description === desc; })) continue;
+        var rec = data.frames[target];
+        rec.description = desc; rec.infos = sec;
         if (sec._libelle) rec.titre = sec._libelle;
         n++;
+        if (target !== keys[i]) i--;
       }
-      await sleep(120);
     }
     return n;
   }
@@ -2422,7 +2449,8 @@ function glossNoteDef(notes, page, titre){
 function glossDescProps(frames, W, notes){
   var indics = Object.keys(W).map(function(id){ return W[id]; }).filter(function(e){ return !e.supprime && e.source === 'indicateur'; });
   var props = [], seen = {};
-  Object.keys(frames).forEach(function(k){
+  /* composants avec description d'abord : un doublon de titre sans description ne masque pas la description */
+  Object.keys(frames).sort(function(a, b){ return (frames[b].description ? 1 : 0) - (frames[a].description ? 1 : 0); }).forEach(function(k){
     var f = frames[k], t = f.titre;
     if (!t || !f.page || glossScanNoise(t) || glossScanNoise(t + ' ' + (f.texte || ''))) return;
     var d = String(f.description || '').trim() || glossNoteDef(notes, f.page, t);
@@ -2430,12 +2458,14 @@ function glossDescProps(frames, W, notes){
     if (seen[key]) return;
     seen[key] = true;
     var onPage = indics.filter(function(e){ return (e.pages || []).indexOf(f.page) > -1; });
+    /* meme libelle sur la page, sinon libelle tres proche sur la page (l'un contient l'autre, 80 % de la longueur
+       au moins, le plus proche), sinon meme libelle sur une autre page */
+    function proche(e){ var l = glossSlug(e.libelle); return l.length > 3 && (c.indexOf(l) > -1 || l.indexOf(c) > -1) ? Math.min(l.length, c.length) / Math.max(l.length, c.length) : 0; }
     var fi = onPage.filter(function(e){ return glossSlug(e.libelle) === c; })[0] ||
-      onPage.filter(function(e){ var l = glossSlug(e.libelle); return l.length > 3 && (c.indexOf(l) > -1 || l.indexOf(c) > -1); })
-        .sort(function(a, b){ return b.libelle.length - a.libelle.length; })[0] ||
+      onPage.filter(function(e){ return proche(e) >= 0.8; }).sort(function(a, b){ return proche(b) - proche(a); })[0] ||
       indics.filter(function(e){ return glossSlug(e.libelle) === c; })[0];
     if (!fi) { props.push({kind: 'new', page: f.page, nom: t, desc: d, pageVide: !onPage.length}); return; }
-    if (!d || fi.description_saisie) return;
+    if (!d || fi.description_saisie || props.some(function(pr){ return pr.id === fi.id; })) return;
     if (glossClean(fi.definition) === glossClean(d) && (fi.pages || []).indexOf(f.page) > -1) return;
     props.push({kind: 'maj', page: f.page, id: fi.id, nom: fi.libelle, desc: d, old: fi.definition || ''});
   });
