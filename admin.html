@@ -1823,7 +1823,7 @@ function rpeScanAssistant(){
   /* Meme methode que l'assistant "liens directs" : lecture en direct du menu DigDash
      ([id$="_0_menu_title_text"], .dashboard_page[uid]) et navigation par ddCtrl.changePage(uid). */
   var W = window, D = document, KEY = 'rpeGlossScan', ID = 'rpeGlossScanPanel';
-  var data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, structure: {}}, state = {}, running = false, sel = null;
+  var data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, notes: {}, structure: {}}, state = {}, running = false, sel = null;
   try { sel = JSON.parse(localStorage.getItem(KEY + 'Sel2')); } catch (e) {}
   function saveSel(){ try { localStorage.setItem(KEY + 'Sel2', JSON.stringify(sel)); } catch (e) {} }
   /* Choix par vue (id de page DigDash) ; par defaut : Synthese, Tableau personnalise et pages a vue unique */
@@ -2008,6 +2008,15 @@ function rpeScanAssistant(){
     });
     return kept;
   }
+  /* Notes de page (zones de texte DigDash html_..., ex. "Note de page" : "Le nombre de ... correspond a ...") */
+  function captureNotes(pg, pageName){
+    Array.prototype.forEach.call(pg.querySelectorAll('.gwt-HTML[id^="html_"]'), function(el){
+      if (el.querySelector('input,select')) return;
+      var items = Array.prototype.map.call(el.querySelectorAll('li, p'), function(x){ return (x.textContent || '').replace(/\s+/g, ' ').trim(); })
+        .filter(function(t){ return t.length > 15 && !/^note de page/i.test(t); });
+      if (items.length) data.notes[pg.id + '|' + el.id] = {page: pageName, items: items};
+    });
+  }
   /* Options d'affichage : cases a cocher DigDash (ex. "Inclure les demandeurs soumis a l'actualisation hybride") */
   function captureOptions(pg, pageName){
     Array.prototype.forEach.call(pg.querySelectorAll('input[type="checkbox"].custom-check'), function(c){
@@ -2093,6 +2102,7 @@ function rpeScanAssistant(){
       while (Date.now() - t0 < maxMs) {
         await sleep(500);
         n = captureFrames(pg, rec.name);
+        captureNotes(pg, rec.name);
         captureOptions(pg, rec.name);
         var loading = String(pg.innerText || '').split('\n').some(function(l){ return /^\s*(loading|chargement)\b/i.test(l); });
         if (n !== last || loading) { last = n; stableSince = Date.now(); }
@@ -2115,7 +2125,7 @@ function rpeScanAssistant(){
     if (!W.ddCtrl) { status('❌ Ouvrez d\'abord le tableau de bord RPE (connecté), puis relancez le scan.'); return; }
     running = true;
     var t0 = Date.now();
-    data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, structure: LV.structure}; state = {}; save();
+    data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, notes: {}, structure: LV.structure}; state = {}; save();
     /* 1. Reperage rapide (lecture du menu, sans ouvrir de page) */
     LV = live(); render();
     var todo = LV.views.filter(isSel).map(function(r){ return {rec: r, kind: r.kind === 'table' ? 'table' : 'synth'}; })
@@ -2152,7 +2162,7 @@ function rpeScanAssistant(){
     return '<!-- Scan du tableau de bord RPE : ' + new Date().toLocaleString('fr-FR') + ' -->\n' + html +
       '\n<script type="application/json" id="rpe-scan-frames">' + JSON.stringify(data.frames).replace(/</g, '\\u003c') + '<\/script>\n' +
       '<script type="application/json" id="rpe-scan-options">' + JSON.stringify(data.options).replace(/</g, '\\u003c') + '<\/script>\n' +
-      '<script type="application/json" id="rpe-scan-meta">' + JSON.stringify({version: 3, structure: data.structure, arbre: LV.arbre, tablePages: data.tablePages, orphans: data.orphans}).replace(/</g, '\\u003c') + '<\/script>\n';
+      '<script type="application/json" id="rpe-scan-meta">' + JSON.stringify({version: 4, structure: data.structure, arbre: LV.arbre, tablePages: data.tablePages, orphans: data.orphans, notes: data.notes}).replace(/</g, '\\u003c') + '<\/script>\n';
   }
   function status(t){ var e = D.querySelector('#' + ID + ' [data-c="msg"]'); if (e) e.textContent = t; }
   var LV = live();
@@ -2294,7 +2304,7 @@ function glossParseFrames(html){
   try { return JSON.parse(el.textContent) || {}; } catch (e) { return {}; }
 }
 function glossScanNoise(t){
-  return /\b(WMS|WMTS|WFS)\b|Liste de (cartes|calques)/i.test(t) ||
+  return /^\s*(date|période|periode|territoire|filtres?|source)\s*(\||$)/i.test(t) || /\b(WMS|WMTS|WFS)\b|Liste de (cartes|calques)/i.test(t) ||
     /^\s*(national|r[ée]gion|d[ée]partement|bassin|clpe|territoire)s?(\s+(national|r[ée]gion|d[ée]partement|bassin|clpe|territoire)s?)*\s*$/i.test(t.split(' | ')[0]) ||
     /^\s*(mis[e]? à jour (le|au)\s*:?\s*)?\d{1,2}\/\d{1,2}\/\d{2,4}\s*$/i.test(t.split(' | ')[0]) ||
     /^\s*(loading|chargement|veuillez patienter)[\s.…]*$/i.test(t.split(' | ')[0]) ||
@@ -2369,12 +2379,37 @@ function glossApplyRenames(W0, renames){
   return {W: W, ids: ids};
 }
 /* Descriptions des infobulles -> definitions des fiches indicateur (jamais sur une description saisie) */
-function glossDescProps(frames, W){
+/* "Le nombre de participants uniques correspond au nombre de personnes ayant ..." ->
+   {lead: "nombre de participants uniques", def: "Nombre de personnes ayant ..."} */
+function glossParseNoteItem(t){
+  var m = /^(?:le |la |les |l['’])?(.{3,140}?)\s+(?:correspond(?:ent)?|désignen?t?|représenten?t?)\s+(.{10,})$/i.exec(String(t).trim());
+  if (!m) return null;
+  var def = m[2].replace(/^(?:au|aux|à la|à l['’]|à|le|la|les|l['’])\s*/i, '').trim();
+  return {lead: glossSlug(m[1]), def: def.charAt(0).toUpperCase() + def.slice(1)};
+}
+function glossNoteDef(notes, page, titre){
+  var c = glossSlug(titre), best = null;
+  Object.keys(notes || {}).forEach(function(k){
+    var n = notes[k];
+    if (n.page !== page) return;
+    (n.items || []).forEach(function(it){
+      var p = glossParseNoteItem(it);
+      if (!p || p.lead.length < 5) return;
+      /* meme libelle, ou libelle tres proche (l'un contient l'autre a 80 % au moins) */
+      var ratio = Math.min(p.lead.length, c.length) / Math.max(p.lead.length, c.length);
+      var score = p.lead === c ? 1000 : ((c.indexOf(p.lead) > -1 || p.lead.indexOf(c) > -1) && ratio >= 0.8 ? p.lead.length : 0);
+      if (score && (!best || score > best.score)) best = {score: score, def: p.def};
+    });
+  });
+  return best ? best.def : '';
+}
+function glossDescProps(frames, W, notes){
   var indics = Object.keys(W).map(function(id){ return W[id]; }).filter(function(e){ return !e.supprime && e.source === 'indicateur'; });
   var props = [], seen = {};
   Object.keys(frames).forEach(function(k){
-    var f = frames[k], d = String(f.description || '').trim(), t = f.titre;
-    if (!t || !f.page || glossScanNoise(t + ' ' + (f.texte || ''))) return;
+    var f = frames[k], t = f.titre;
+    if (!t || !f.page || glossScanNoise(t) || glossScanNoise(t + ' ' + (f.texte || ''))) return;
+    var d = String(f.description || '').trim() || glossNoteDef(notes, f.page, t);
     var c = glossSlug(t), key = f.page + '|' + c;
     if (seen[key]) return;
     seen[key] = true;
@@ -2388,14 +2423,27 @@ function glossDescProps(frames, W){
     if (glossClean(fi.definition) === glossClean(d) && (fi.pages || []).indexOf(f.page) > -1) return;
     props.push({kind: 'maj', page: f.page, id: fi.id, nom: fi.libelle, desc: d, old: fi.definition || ''});
   });
+  /* Notes de page : definitions des fiches indicateur de la page dont le composant n'a pas ete capture */
+  Object.keys(notes || {}).forEach(function(k){
+    var n = notes[k];
+    indics.filter(function(e){ return (e.pages || []).indexOf(n.page) > -1 && !e.description_saisie; }).forEach(function(fi){
+      var key = n.page + '|' + glossSlug(fi.libelle);
+      if (seen[key] || props.some(function(pr){ return pr.id === fi.id; })) return;
+      var d = glossNoteDef(notes, n.page, fi.libelle);
+      if (!d || glossClean(fi.definition) === glossClean(d)) return;
+      seen[key] = true;
+      props.push({kind: 'maj', page: n.page, id: fi.id, nom: fi.libelle, desc: d, old: fi.definition || ''});
+    });
+  });
   return props;
 }
 function glossAnalyseTexts(texts){
-  var G = {meta: {structure: {}, tablePages: {}}, frames: {}, options: {}, tables: [], manual: {}};
+  var G = {meta: {structure: {}, tablePages: {}}, frames: {}, options: {}, tables: [], manual: {}, notes: {}};
   var byFrame = {};
   texts.forEach(function(t){
     var m = glossParseMeta(t);
     if (m) {
+      Object.keys(m.notes || {}).forEach(function(x){ G.notes[x] = m.notes[x]; });
       ['structure', 'tablePages'].forEach(function(k){ Object.keys(m[k] || {}).forEach(function(x){ G.meta[k][x] = m[k][x]; }); });
       if (m.arbre && m.arbre.length) G.meta.arbre = m.arbre;
     }
@@ -2432,7 +2480,7 @@ function renderGlossUpdate(){
   }
   var exOk = ex.filter(function(x){ return x.page; });
   var res = glossComputeImport(R.W, exOk);
-  var props = glossDescProps(G.frames, res.entries);
+  var props = glossDescProps(G.frames, res.entries, G.notes);
   var ids = R.ids.concat(res.dirty).filter(function(id, i, arr){ return arr.indexOf(id) === i; });
   /* Structure : arborescence du tableau de bord ; pages gardees = scannees ou qui ont des fiches */
   var S = null;
@@ -2506,8 +2554,8 @@ function renderGlossUpdate(){
     (sansIdx.length ? '<p class="form-hint" style="margin:0 0 4px">Composants affichés sur les pages scannées. Une fiche (à décrire) est créée pour chaque case cochée. ' +
       'Cochés d\'office : ceux des pages qui n\'ont encore aucune fiche (' + nbSansCoches + ').</p>' +
       '<details' + (nbSansCoches ? ' open' : '') + '><summary style="cursor:pointer">Voir les indicateurs</summary>' + sansHtml + '</details>' : '<p style="margin:0">Aucun.</p>') +
-    '<h4 style="margin:12px 0 4px">✍️ Descriptions reprises du tableau de bord (' + descIdx.length + ')</h4>' +
-    (descIdx.length ? '<p class="form-hint" style="margin:0 0 4px">Reprises comme définition 🤖 automatique (à valider ensuite). Décochez celles à ne pas reprendre.</p>' +
+    '<h4 style="margin:12px 0 4px">✍️ Définitions reprises du tableau de bord (' + descIdx.length + ')</h4>' +
+    (descIdx.length ? '<p class="form-hint" style="margin:0 0 4px">Tirées des infobulles « Description » et des notes de page. Reprises comme définition 🤖 automatique (à valider ensuite). Décochez celles à ne pas reprendre.</p>' +
       '<details><summary style="cursor:pointer">Voir les descriptions</summary>' + descHtml + '</details>' : '<p style="margin:0">Aucune nouvelle description.</p>') +
     '<div style="margin-top:14px"><button type="button" class="btn" id="btnGlossUpdate"' + (ids.length || props.length || Object.keys(renames).length || (S && S.change) ? '' : ' disabled') + '>✅ Mettre à jour le glossaire</button> ' +
     '<span id="glossUpdateStatus" style="font-size:12.5px"></span></div>';
