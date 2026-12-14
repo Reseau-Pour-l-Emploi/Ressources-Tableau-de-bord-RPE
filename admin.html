@@ -1903,42 +1903,62 @@ function rpeScanAssistant(){
      ([id$="_0_menu_title_text"], .dashboard_page[uid]) et navigation par ddCtrl.changePage(uid). */
   var W = window, D = document, KEY = 'rpeGlossScan', ID = 'rpeGlossScanPanel';
   var data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, structure: {}}, state = {}, running = false, sel = null;
-  try { sel = JSON.parse(localStorage.getItem(KEY + 'Sel')); } catch (e) {}
-  function saveSel(){ try { localStorage.setItem(KEY + 'Sel', JSON.stringify(sel)); } catch (e) {} }
-  function isSel(name){ return !sel || sel[name] !== false; }
+  try { sel = JSON.parse(localStorage.getItem(KEY + 'Sel2')); } catch (e) {}
+  function saveSel(){ try { localStorage.setItem(KEY + 'Sel2', JSON.stringify(sel)); } catch (e) {} }
+  /* Choix par vue (id de page DigDash) ; par defaut : Synthese, Tableau personnalise et pages a vue unique */
+  function isSel(rec){ return sel && sel.hasOwnProperty(rec.id) ? !!sel[rec.id] : rec.def; }
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {} }
   function tx(e){ return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
   function vis(e){ return !!(e && (e.offsetWidth || e.offsetHeight)); }
   function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-  /* Lecture du menu : structure complete (page > sous-pages), pages Synthese et tableaux personnalises.
-     Une page sans sous-page "Synthese" mais composee d'une seule vue (hors tableau personnalise) est scannee comme sa synthese. */
+  /* Lecture de la structure complete : titres du menu ET des onglets (certaines sous-pages, ex. Fiches action,
+     n'existent que comme onglets). Chaque vue est rattachee a sa page : l'ancetre le plus proche qui possede une vue
+     "Synthese" ou "Tableau personnalise" ; a defaut la vue est une page a elle seule. Seuls les tableaux de bord du menu sont lus. */
   function live(){
-    var titles = {}, tables = [], pages = [], seen = {}, groups = {}, all = [];
+    var titles = {}, views = [], seen = {}, groups = {};
     Array.prototype.forEach.call(D.querySelectorAll('[id$="_0_menu_title_text"]'), function(el){ titles[el.id.replace(/_0_menu_title_text$/, '')] = tx(el); });
-    var menu = Object.keys(titles).sort(function(a, b){ return a.length - b.length; });
-    Array.prototype.forEach.call(D.querySelectorAll('.dashboard_page[role="main"][uid]'), function(el){
-      var id = el.id;
-      if (seen[id]) return;
-      seen[id] = 1;
-      var path = [], parent = '';
-      menu.forEach(function(m){ if (m !== id && id.indexOf(m + '_') === 0) { path.push(titles[m]); parent = m; } });
-      var title = titles[id] || id.slice(parent ? parent.length + 1 : 0).replace(/___/g, ' / ').replace(/_/g, ' ').trim();
-      var group = path.length >= 2 ? path[path.length - 1] : title;
-      var rec = {id: id, uid: el.getAttribute('uid'), name: group, vue: title};
-      (groups[group] = groups[group] || []).push(title);
-      all.push(rec);
+    var menuIds = Object.keys(titles);
+    var roots = menuIds.filter(function(m){ return !menuIds.some(function(o){ return o !== m && m.indexOf(o + '_') === 0; }); });
+    Array.prototype.forEach.call(D.querySelectorAll('[id$="_header_title_text"]'), function(el){
+      var k = el.id.replace(/_header_title_text$/, '');
+      if (!titles[k] && roots.some(function(r){ return k === r || k.indexOf(r + '_') === 0; })) titles[k] = tx(el);
     });
-    var byGroup = {};
-    all.forEach(function(r){ (byGroup[r.name] = byGroup[r.name] || []).push(r); });
-    Object.keys(byGroup).forEach(function(g){
-      var recs = byGroup[g];
-      recs.forEach(function(r){ if (/tableau personnalis/i.test(r.vue)) tables.push(r); });
-      var synth = recs.filter(function(r){ return /synth[eè]se/i.test(r.vue); });
-      var autres = recs.filter(function(r){ return !/tableau personnalis/i.test(r.vue); });
-      if (!synth.length && autres.length === 1) synth = autres;
-      synth.forEach(function(r){ pages.push(r); });
+    var nodes = Object.keys(titles).sort(function(a, b){ return a.length - b.length; });
+    var mainRoot = roots.filter(function(r){ return /tableau_de_bord/i.test(r); })[0] || roots[0];
+    var pagesEl = Array.prototype.filter.call(D.querySelectorAll('.dashboard_page[role="main"][uid]'), function(el){
+      if (seen[el.id]) return false;
+      seen[el.id] = 1;
+      return roots.some(function(r){ return el.id.indexOf(r + '_') === 0; });
     });
-    return {tables: tables, pages: pages, structure: groups};
+    function anc(id){ return nodes.filter(function(m){ return m !== id && id.indexOf(m + '_') === 0; }); }
+    function vueTitle(id){
+      var a = anc(id), parent = a[a.length - 1] || '';
+      return titles[id] || id.slice(parent ? parent.length + 1 : 0).replace(/___/g, ' / ').replace(/_/g, ' ').trim();
+    }
+    var keyViews = {};
+    pagesEl.forEach(function(el){
+      if (/synth[eè]se|tableau personnalis/i.test(vueTitle(el.id))) { var a = anc(el.id); if (a.length) keyViews[a[a.length - 1]] = true; }
+    });
+    pagesEl.forEach(function(el){
+      var id = el.id, a = anc(id), title = vueTitle(id), root = a[0] || '';
+      var gid = a.filter(function(m){ return keyViews[m]; }).pop() || id;
+      var name = gid === id && /synth[eè]se|tableau personnalis/i.test(title) ? (titles[a[a.length - 1]] || title) : (titles[gid] || title);
+      /* Page unique d'une rubrique (rubrique sans autre sous-page) : nommee par sa rubrique */
+      var par = a[a.length - 1];
+      if (gid === id && par && par !== root && pagesEl.filter(function(o){ var x = anc(o.id); return x[x.length - 1] === par; }).length === 1 &&
+        !nodes.some(function(m){ return m !== par && m.indexOf(par + '_') === 0 && id.indexOf(m) !== 0; })) name = titles[par] || name;
+      if (root && root !== mainRoot) name = titles[root].replace(/\s*\(.*\)\s*$/, '') + ' > ' + name;
+      var kind = /tableau personnalis/i.test(title) ? 'table' : (/synth[eè]se/i.test(title) ? 'synth' : 'autre');
+      var rec = {id: id, uid: el.getAttribute('uid'), name: name, autreTdb: !!(root && root !== mainRoot), vue: gid === id ? (kind === 'autre' ? 'Page' : title) : a.slice(a.indexOf(gid) + 1).map(function(m){ return titles[m]; }).concat([title]).join(' > '), kind: kind};
+      views.push(rec);
+      (groups[name] = groups[name] || []).push(rec.vue);
+    });
+    views.forEach(function(r){
+      var solo = views.filter(function(o){ return o.name === r.name; }).length === 1;
+      r.def = (r.kind !== 'autre' || solo) && !r.autreTdb;
+      if (r.kind === 'autre' && solo) r.kind = 'synth';
+    });
+    return {views: views, tables: views.filter(function(r){ return r.kind === 'table'; }), pages: views.filter(function(r){ return r.kind !== 'table'; }), structure: groups};
   }
   function toolbarIn(pg){
     var tbs = Array.prototype.filter.call((pg || D).querySelectorAll('.editToolbar'), function(t){ return t.querySelector('[id^="subdivdims_"]'); });
@@ -2100,12 +2120,12 @@ function rpeScanAssistant(){
     data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, structure: LV.structure}; state = {}; save();
     /* 1. Reperage rapide (lecture du menu, sans ouvrir de page) */
     LV = live(); render();
-    var todo = LV.pages.map(function(r){ return {rec: r, kind: 'synth'}; }).concat(LV.tables.map(function(r){ return {rec: r, kind: 'table'}; }))
-      .filter(function(t){ return isSel(t.rec.name); });
+    var todo = LV.views.filter(isSel).map(function(r){ return {rec: r, kind: r.kind === 'table' ? 'table' : 'synth'}; })
+      .sort(function(x, y){ return (x.kind === 'table') - (y.kind === 'table'); });
     if (!todo.length) { status('❌ Aucune page sélectionnée (ou aucune page Synthèse ni tableau personnalisé dans la sélection).'); running = false; render(); return; }
     /* 2. Captures une par une */
     for (var i = 0; i < todo.length && running; i++) {
-      status('⏳ Capture ' + (i + 1) + ' / ' + todo.length + ' : ' + todo[i].rec.name + (todo[i].kind === 'table' ? ' (tableau personnalisé)' : ' (Synthèse)'));
+      status('⏳ Capture ' + (i + 1) + ' / ' + todo.length + ' : ' + todo[i].rec.name + ' (' + todo[i].rec.vue + ')');
       if (todo[i].kind === 'table') await scanTable(todo[i].rec, 30000); else await scanSynthese(todo[i].rec, 20000);
     }
     /* 3. Nouvelles tentatives (2 maximum, attente plus longue) pour les captures en echec */
@@ -2138,6 +2158,7 @@ function rpeScanAssistant(){
   function status(t){ var e = D.querySelector('#' + ID + ' [data-c="msg"]'); if (e) e.textContent = t; }
   var LV = live();
   data.structure = LV.structure;
+  function groups0(){ return Object.keys(LV.structure).length; }
   function render(){
     var p = D.getElementById(ID);
     if (!p) return;
@@ -2145,22 +2166,21 @@ function rpeScanAssistant(){
     p.querySelector('[data-c="s"]').textContent = Object.keys(LV.structure).length;
     p.querySelector('[data-c="f"]').textContent = Object.keys(data.frames).length + ' (' + Object.keys(data.frames).filter(function(k){ return data.frames[k].description; }).length + ' avec description)';
     p.querySelector('[data-c="o"]').textContent = Object.keys(data.options).length;
-    function row(t, kind){
-      var st = state[t.id] || '○';
-      return '<div style="margin-left:20px;color:' + (st === '✅' ? '#8FE3B0' : (st === '❌' ? '#FFB4B4' : '#C9CEE8')) + '">' + st + ' ' + kind + '</div>';
-    }
-    var groups = Object.keys(LV.structure).sort(function(a, b){ return a.localeCompare(b, 'fr'); });
-    var nbSel = groups.filter(isSel).length;
+    var groups = Object.keys(LV.structure);
+    var nbSel = LV.views.filter(isSel).length;
+    function esc(t){ return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
     p.querySelector('[data-c="pages"]').innerHTML =
-      '<div style="color:#FFCC52;margin-top:4px"><b>Pages à scanner (' + nbSel + ' / ' + groups.length + ')</b> ' +
-      '<a href="#" data-sel="all" style="color:#C9CEE8">tout</a> · <a href="#" data-sel="none" style="color:#C9CEE8">aucune</a></div>' +
+      '<div style="color:#FFCC52;margin-top:4px"><b>Vues à scanner (' + nbSel + ' / ' + LV.views.length + ')</b><br>' +
+      '<a href="#" data-sel="def" style="color:#C9CEE8">Synthèses + tableaux</a> · <a href="#" data-sel="all" style="color:#C9CEE8">tout</a> · <a href="#" data-sel="none" style="color:#C9CEE8">aucune</a></div>' +
       groups.map(function(g){
-        var syn = LV.pages.filter(function(r){ return r.name === g; }), tab = LV.tables.filter(function(r){ return r.name === g; });
-        var vide = !syn.length && !tab.length;
-        return '<label style="display:block;margin-top:3px;cursor:pointer' + (vide ? ';opacity:.55' : '') + '">' +
-          '<input type="checkbox" data-page="' + g.replace(/"/g, '&quot;') + '"' + (isSel(g) ? ' checked' : '') + (running ? ' disabled' : '') + '> ' +
-          g.replace(/</g, '&lt;') + (vide ? ' <span style="color:#C9CEE8">(rien à scanner)</span>' : '') + '</label>' +
-          syn.map(function(r){ return row(r, 'Synthèse'); }).join('') + tab.map(function(r){ return row(r, 'Tableau personnalisé'); }).join('');
+        var vs = LV.views.filter(function(r){ return r.name === g; });
+        return '<div style="margin-top:5px"><b>' + esc(g) + '</b> <a href="#" data-grp="' + esc(g) + '" style="color:#C9CEE8;font-size:11px">(tout / rien)</a></div>' +
+          vs.map(function(r){
+            var st = state[r.id] || '';
+            return '<label style="display:block;margin-left:12px;cursor:pointer;color:' + (st === '✅' ? '#8FE3B0' : (st === '❌' ? '#FFB4B4' : '#fff')) + '">' +
+              '<input type="checkbox" data-view="' + esc(r.id) + '"' + (isSel(r) ? ' checked' : '') + (running ? ' disabled' : '') + '> ' +
+              (st ? st + ' ' : '') + esc(r.vue) + '</label>';
+          }).join('');
       }).join('');
   }
   var old = D.getElementById(ID);
@@ -2173,25 +2193,31 @@ function rpeScanAssistant(){
     '<button data-a="run" style="' + btn + '">▶️ Scanner la sélection</button><button data-a="stop" style="' + btn + ';background:#fff">⏹️ Arrêter</button><br>' +
     '<button data-a="snap" style="' + btn + ';background:#fff" title="Capture le tableau personnalisé affiché à l\'écran">📸 Capturer l\'écran</button>' +
     '<button data-a="dl" style="' + btn + '">⬇️ Télécharger</button><button data-a="x" style="' + btn + ';background:#fff">✕</button>' +
-    '<div style="font-size:11.5px;margin-top:8px;color:#C9CEE8">Cochez les pages à scanner (choix mémorisé). ○ à faire, ⏳ en cours, ✅ capturé, ❌ échec</div>' +
+    '<div style="font-size:11.5px;margin-top:8px;color:#C9CEE8">Cochez les vues à scanner (choix mémorisé). ⏳ en cours, ✅ capturé, ❌ échec</div>' +
     '<div data-c="pages" style="font-size:11.5px;line-height:1.5"></div>' +
     '<div data-c="msg" style="font-size:12px;margin-top:6px"></div>';
   D.body.appendChild(p);
   p.querySelector('[data-a="run"]').onclick = runAll;
   p.querySelector('[data-c="pages"]').addEventListener('change', function(ev){
     var c = ev.target;
-    if (!c.dataset || c.dataset.page === undefined || running) return;
+    if (!c.dataset || c.dataset.view === undefined || running) return;
     sel = sel || {};
-    sel[c.dataset.page] = c.checked;
+    sel[c.dataset.view] = c.checked;
     saveSel(); render();
   });
   p.querySelector('[data-c="pages"]').addEventListener('click', function(ev){
-    var a = ev.target.closest && ev.target.closest('[data-sel]');
+    var a = ev.target.closest && ev.target.closest('[data-sel],[data-grp]');
     if (!a) return;
     ev.preventDefault();
     if (running) return;
-    sel = {};
-    Object.keys(LV.structure).forEach(function(g){ sel[g] = a.dataset.sel === 'all'; });
+    sel = sel || {};
+    if (a.dataset.grp !== undefined) {
+      var vs = LV.views.filter(function(r){ return r.name === a.dataset.grp; });
+      var on = !vs.every(isSel);
+      vs.forEach(function(r){ sel[r.id] = on; });
+    } else {
+      LV.views.forEach(function(r){ sel[r.id] = a.dataset.sel === 'all' ? true : (a.dataset.sel === 'none' ? false : r.def); });
+    }
     saveSel(); render();
   });
   p.querySelector('[data-a="stop"]').onclick = function(){ running = false; status('⏹️ Scan arrêté.'); setTimeout(render, 600); };
@@ -2213,7 +2239,7 @@ function rpeScanAssistant(){
   };
   p.querySelector('[data-a="x"]').onclick = function(){ running = false; p.remove(); };
   render();
-  status(W.ddCtrl ? 'Repérage : ' + LV.pages.length + ' page(s) Synthèse et ' + LV.tables.length + ' tableau(x) personnalisé(s). Cochez les pages à scanner puis "▶️ Scanner la sélection" : le fichier se télécharge automatiquement à la fin.' :
+  status(W.ddCtrl ? 'Repérage : ' + groups0() + ' page(s), ' + LV.views.length + ' vue(s) dont ' + LV.tables.length + ' tableau(x) personnalisé(s). Cochez les vues à scanner puis "▶️ Scanner la sélection" : le fichier se télécharge automatiquement à la fin.' :
     '❌ Ce favori s\'utilise depuis le tableau de bord RPE ouvert dans le navigateur.');
 }
 function rpeScanCode(){ return '(' + rpeScanAssistant.toString() + ')();'; }
