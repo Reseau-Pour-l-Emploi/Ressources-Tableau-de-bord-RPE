@@ -503,6 +503,7 @@ var pendingCounts = {};
 var refPages = [];
 var refSources = [];
 var pageDefinitions = {};
+var pageStructure = null; // arborescence du tableau de bord : [{rubrique, page, vues}]
 
 function applyOverride(entry){
   var ov = overrides[entry.id];
@@ -560,19 +561,46 @@ function buildDisplayItems(){
 function populatePageFilter(){
   var pages = [];
   allEntries.forEach(function(e){ (e.pages||[]).forEach(function(p){ if (pages.indexOf(p)===-1) pages.push(p); }); });
-  pages.sort(function(a,b){
-    if (a === 'Accueil') return -1;
-    if (b === 'Accueil') return 1;
-    return a.localeCompare(b,'fr');
-  });
   var sel = document.getElementById('pageFilter');
   var current = sel.value;
   sel.innerHTML = '<option value="">Toutes les pages</option>';
-  pages.forEach(function(p){
-    var opt = document.createElement('option');
-    opt.value = p; opt.textContent = p;
-    sel.appendChild(opt);
-  });
+  function opt(parent, p){
+    var o = document.createElement('option');
+    o.value = p; o.textContent = p;
+    parent.appendChild(o);
+  }
+  if (pageStructure && pageStructure.length) {
+    /* Ordre et rubriques du menu du tableau de bord */
+    var groups = {}, order = [], done = {};
+    pageStructure.forEach(function(x){
+      if (pages.indexOf(x.page) === -1 || done[x.page]) return;
+      done[x.page] = true;
+      var r = x.rubrique || '';
+      if (!groups[r]) { groups[r] = []; order.push(r); }
+      groups[r].push(x.page);
+    });
+    order.forEach(function(r){
+      if (!r) { groups[r].forEach(function(p){ opt(sel, p); }); return; }
+      var og = document.createElement('optgroup');
+      og.label = r;
+      groups[r].forEach(function(p){ opt(og, p); });
+      sel.appendChild(og);
+    });
+    var autres = pages.filter(function(p){ return !done[p]; }).sort(function(a, b){ return a.localeCompare(b, 'fr'); });
+    if (autres.length) {
+      var og2 = document.createElement('optgroup');
+      og2.label = 'Autres pages';
+      autres.forEach(function(p){ opt(og2, p); });
+      sel.appendChild(og2);
+    }
+  } else {
+    pages.sort(function(a,b){
+      if (a === 'Accueil') return -1;
+      if (b === 'Accueil') return 1;
+      return a.localeCompare(b,'fr');
+    });
+    pages.forEach(function(p){ opt(sel, p); });
+  }
   sel.value = pages.indexOf(current) > -1 ? current : '';
 }
 
@@ -664,6 +692,7 @@ function init(){
     });
     refSources.sort(function(a, b){ return a.localeCompare(b, 'fr'); });
     pageDefinitions = src.ref.page_definitions || {};
+    pageStructure = src.ref.structure || null;
     populateRefSelect('f_pages', refPages);
     populateRefSelect('f_sources', refSources);
     overrides = src.overrides;
