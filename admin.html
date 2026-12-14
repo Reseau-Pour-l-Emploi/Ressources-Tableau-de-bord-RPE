@@ -252,7 +252,7 @@ footer.site .inner{max-width:1200px;margin:0 auto;padding:16px 24px;font-size:12
         <ol style="margin:0 0 10px 18px;padding:0;font-size:13px;line-height:1.7">
           <li><b>Installation (une seule fois)</b> : affichez la barre de favoris (Ctrl+Maj+B), puis <b>faites glisser</b> ce bouton dessus :
             <a id="glossScanBookmarklet" class="btn btn--sm" style="cursor:grab" title="Faites glisser ce bouton dans votre barre de favoris">🔎 Scan glossaire RPE</a></li>
-          <li><b>Scan</b> : ouvrez le tableau de bord RPE, cliquez sur le favori "🔎 Scan glossaire RPE", puis sur <b>"▶️ Scanner toutes les pages"</b> dans le panneau qui apparaît en bas à droite. Les captures précédentes sont effacées automatiquement, chaque tableau en échec est retenté 2 fois. Ne touchez à rien pendant le scan (quelques minutes).</li>
+          <li><b>Scan</b> : ouvrez le tableau de bord RPE, cliquez sur le favori "🔎 Scan glossaire RPE", cochez les pages à scanner, puis cliquez sur <b>"▶️ Scanner la sélection"</b> dans le panneau qui apparaît en bas à droite. Les captures précédentes sont effacées automatiquement, chaque tableau en échec est retenté 2 fois. Ne touchez à rien pendant le scan (quelques minutes).</li>
           <li><b>Import</b> : à la fin du scan, le fichier se télécharge automatiquement. Déposez-le ci-dessous et cliquez sur "Analyser".</li>
         </ol>
         <details style="font-size:12.5px">
@@ -1902,7 +1902,10 @@ function rpeScanAssistant(){
   /* Meme methode que l'assistant "liens directs" : lecture en direct du menu DigDash
      ([id$="_0_menu_title_text"], .dashboard_page[uid]) et navigation par ddCtrl.changePage(uid). */
   var W = window, D = document, KEY = 'rpeGlossScan', ID = 'rpeGlossScanPanel';
-  var data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, structure: {}}, state = {}, running = false;
+  var data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, structure: {}}, state = {}, running = false, sel = null;
+  try { sel = JSON.parse(localStorage.getItem(KEY + 'Sel')); } catch (e) {}
+  function saveSel(){ try { localStorage.setItem(KEY + 'Sel', JSON.stringify(sel)); } catch (e) {} }
+  function isSel(name){ return !sel || sel[name] !== false; }
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {} }
   function tx(e){ return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
   function vis(e){ return !!(e && (e.offsetWidth || e.offsetHeight)); }
@@ -2097,8 +2100,9 @@ function rpeScanAssistant(){
     data = {tables: {}, frames: {}, options: {}, tablePages: {}, orphans: {}, structure: LV.structure}; state = {}; save();
     /* 1. Reperage rapide (lecture du menu, sans ouvrir de page) */
     LV = live(); render();
-    var todo = LV.pages.map(function(r){ return {rec: r, kind: 'synth'}; }).concat(LV.tables.map(function(r){ return {rec: r, kind: 'table'}; }));
-    if (!todo.length) { status('❌ Aucune page Synthèse ni tableau personnalisé trouvé dans le menu.'); running = false; return; }
+    var todo = LV.pages.map(function(r){ return {rec: r, kind: 'synth'}; }).concat(LV.tables.map(function(r){ return {rec: r, kind: 'table'}; }))
+      .filter(function(t){ return isSel(t.rec.name); });
+    if (!todo.length) { status('❌ Aucune page sélectionnée (ou aucune page Synthèse ni tableau personnalisé dans la sélection).'); running = false; render(); return; }
     /* 2. Captures une par une */
     for (var i = 0; i < todo.length && running; i++) {
       status('⏳ Capture ' + (i + 1) + ' / ' + todo.length + ' : ' + todo[i].rec.name + (todo[i].kind === 'table' ? ' (tableau personnalisé)' : ' (Synthèse)'));
@@ -2113,8 +2117,9 @@ function rpeScanAssistant(){
         if (ko[k].kind === 'table') await scanTable(ko[k].rec, 60000); else await scanSynthese(ko[k].rec, 40000);
       }
     }
-    if (!running) return;
+    if (!running) { render(); return; }
     running = false;
+    render();
     /* 4. Fichier genere une fois toutes les captures terminees */
     var nbKo = todo.filter(function(t){ return state[t.rec.id] === '❌'; }).length;
     var sec = Math.round((Date.now() - t0) / 1000);
@@ -2140,13 +2145,23 @@ function rpeScanAssistant(){
     p.querySelector('[data-c="s"]').textContent = Object.keys(LV.structure).length;
     p.querySelector('[data-c="f"]').textContent = Object.keys(data.frames).length + ' (' + Object.keys(data.frames).filter(function(k){ return data.frames[k].description; }).length + ' avec description)';
     p.querySelector('[data-c="o"]').textContent = Object.keys(data.options).length;
-    function row(t){
+    function row(t, kind){
       var st = state[t.id] || '○';
-      return '<div style="color:' + (st === '✅' ? '#8FE3B0' : (st === '❌' ? '#FFB4B4' : '#C9CEE8')) + '">' + st + ' ' + t.name.replace(/</g, '&lt;') + '</div>';
+      return '<div style="margin-left:20px;color:' + (st === '✅' ? '#8FE3B0' : (st === '❌' ? '#FFB4B4' : '#C9CEE8')) + '">' + st + ' ' + kind + '</div>';
     }
+    var groups = Object.keys(LV.structure).sort(function(a, b){ return a.localeCompare(b, 'fr'); });
+    var nbSel = groups.filter(isSel).length;
     p.querySelector('[data-c="pages"]').innerHTML =
-      '<div style="color:#FFCC52;margin-top:4px"><b>Pages Synthèse (' + LV.pages.length + ')</b></div>' + LV.pages.map(row).join('') +
-      '<div style="color:#FFCC52;margin-top:4px"><b>Tableaux personnalisés (' + LV.tables.length + ')</b></div>' + LV.tables.map(row).join('');
+      '<div style="color:#FFCC52;margin-top:4px"><b>Pages à scanner (' + nbSel + ' / ' + groups.length + ')</b> ' +
+      '<a href="#" data-sel="all" style="color:#C9CEE8">tout</a> · <a href="#" data-sel="none" style="color:#C9CEE8">aucune</a></div>' +
+      groups.map(function(g){
+        var syn = LV.pages.filter(function(r){ return r.name === g; }), tab = LV.tables.filter(function(r){ return r.name === g; });
+        var vide = !syn.length && !tab.length;
+        return '<label style="display:block;margin-top:3px;cursor:pointer' + (vide ? ';opacity:.55' : '') + '">' +
+          '<input type="checkbox" data-page="' + g.replace(/"/g, '&quot;') + '"' + (isSel(g) ? ' checked' : '') + (running ? ' disabled' : '') + '> ' +
+          g.replace(/</g, '&lt;') + (vide ? ' <span style="color:#C9CEE8">(rien à scanner)</span>' : '') + '</label>' +
+          syn.map(function(r){ return row(r, 'Synthèse'); }).join('') + tab.map(function(r){ return row(r, 'Tableau personnalisé'); }).join('');
+      }).join('');
   }
   var old = D.getElementById(ID);
   if (old) old.remove();
@@ -2155,15 +2170,31 @@ function rpeScanAssistant(){
   p.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#0D1440;color:#fff;font:13px Arial,sans-serif;padding:12px 14px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.35);width:310px;line-height:1.45;max-height:85vh;overflow:auto';
   var btn = 'background:#FFCC52;color:#0D1440;border:0;border-radius:6px;padding:5px 8px;margin:6px 4px 0 0;font:700 12px Arial,sans-serif;cursor:pointer';
   p.innerHTML = '<b>🔎 Scan glossaire RPE</b><br>Pages du menu : <b data-c="s">0</b><br>Tableaux personnalisés capturés : <b data-c="t">0</b><br>Composants des pages Synthèse : <b data-c="f">0</b><br>Options d\'affichage (cases à cocher) : <b data-c="o">0</b><br>' +
-    '<button data-a="run" style="' + btn + '">▶️ Scanner toutes les pages</button><button data-a="stop" style="' + btn + ';background:#fff">⏹️ Arrêter</button><br>' +
+    '<button data-a="run" style="' + btn + '">▶️ Scanner la sélection</button><button data-a="stop" style="' + btn + ';background:#fff">⏹️ Arrêter</button><br>' +
     '<button data-a="snap" style="' + btn + ';background:#fff" title="Capture le tableau personnalisé affiché à l\'écran">📸 Capturer l\'écran</button>' +
     '<button data-a="dl" style="' + btn + '">⬇️ Télécharger</button><button data-a="x" style="' + btn + ';background:#fff">✕</button>' +
-    '<div style="font-size:11.5px;margin-top:8px;color:#C9CEE8">Repérage : ○ à faire, ⏳ en cours, ✅ capturé, ❌ échec</div>' +
+    '<div style="font-size:11.5px;margin-top:8px;color:#C9CEE8">Cochez les pages à scanner (choix mémorisé). ○ à faire, ⏳ en cours, ✅ capturé, ❌ échec</div>' +
     '<div data-c="pages" style="font-size:11.5px;line-height:1.5"></div>' +
     '<div data-c="msg" style="font-size:12px;margin-top:6px"></div>';
   D.body.appendChild(p);
   p.querySelector('[data-a="run"]').onclick = runAll;
-  p.querySelector('[data-a="stop"]').onclick = function(){ running = false; status('⏹️ Scan arrêté.'); };
+  p.querySelector('[data-c="pages"]').addEventListener('change', function(ev){
+    var c = ev.target;
+    if (!c.dataset || c.dataset.page === undefined || running) return;
+    sel = sel || {};
+    sel[c.dataset.page] = c.checked;
+    saveSel(); render();
+  });
+  p.querySelector('[data-c="pages"]').addEventListener('click', function(ev){
+    var a = ev.target.closest && ev.target.closest('[data-sel]');
+    if (!a) return;
+    ev.preventDefault();
+    if (running) return;
+    sel = {};
+    Object.keys(LV.structure).forEach(function(g){ sel[g] = a.dataset.sel === 'all'; });
+    saveSel(); render();
+  });
+  p.querySelector('[data-a="stop"]').onclick = function(){ running = false; status('⏹️ Scan arrêté.'); setTimeout(render, 600); };
   p.querySelector('[data-a="snap"]').onclick = function(){
     var tb = toolbarIn(null);
     if (!tb) { status('📸 Aucun tableau personnalisé affiché à l\'écran.'); return; }
@@ -2182,7 +2213,7 @@ function rpeScanAssistant(){
   };
   p.querySelector('[data-a="x"]').onclick = function(){ running = false; p.remove(); };
   render();
-  status(W.ddCtrl ? 'Repérage : ' + LV.pages.length + ' page(s) Synthèse et ' + LV.tables.length + ' tableau(x) personnalisé(s) à capturer. Cliquez sur "▶️ Scanner toutes les pages" : le fichier se télécharge automatiquement à la fin.' :
+  status(W.ddCtrl ? 'Repérage : ' + LV.pages.length + ' page(s) Synthèse et ' + LV.tables.length + ' tableau(x) personnalisé(s). Cochez les pages à scanner puis "▶️ Scanner la sélection" : le fichier se télécharge automatiquement à la fin.' :
     '❌ Ce favori s\'utilise depuis le tableau de bord RPE ouvert dans le navigateur.');
 }
 function rpeScanCode(){ return '(' + rpeScanAssistant.toString() + ')();'; }
